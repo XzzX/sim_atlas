@@ -11,7 +11,7 @@ echo "==> openapi.json (backend)"
 # make the snapshot stale.
 (cd backend && uv run --locked python -c '
 import json, sys
-from sim_atlas.main import app
+from sim_atlas.server import app
 schema = app.openapi()
 schema["info"]["version"] = "0"
 json.dump(schema, sys.stdout, indent=2, sort_keys=True)

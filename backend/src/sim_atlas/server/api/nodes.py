@@ -11,9 +11,9 @@ from sim_atlas_models import (
     NodeResponse,
 )
 
-from sim_atlas.dependencies import get_storage
-from sim_atlas.models import NodeMetadata
-from sim_atlas.security import Creator, get_current_user
+from sim_atlas.domain.records import NodeMetadata
+from sim_atlas.server.dependencies import get_storage
+from sim_atlas.server.security import Creator, get_current_user
 from sim_atlas.storage.storage_interface import (
     NodeAlreadyExistsError,
     NodeDuplicateError,

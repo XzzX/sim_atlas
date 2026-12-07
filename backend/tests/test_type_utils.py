@@ -1,6 +1,6 @@
 import pytest
 
-from sim_atlas.type_utils import collect_datatypes, datatype_matches
+from sim_atlas.domain.type_utils import collect_datatypes, datatype_matches
 
 
 @pytest.mark.parametrize(

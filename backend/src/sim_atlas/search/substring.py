@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 
-from sim_atlas.models import NodeMetadata
+from sim_atlas.domain.records import NodeMetadata
 from sim_atlas.search.keyword import token_starts
 
 _NAME_PREFIX_BAND = 3.0

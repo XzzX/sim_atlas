@@ -13,7 +13,7 @@ from pydantic_settings import (
     TomlConfigSettingsSource,
 )
 
-from sim_atlas.embedding import EmbeddingConfig
+from sim_atlas.search.embedding import EmbeddingConfig
 
 _CONFIG_FILES = [
     Path("/etc/sim_atlas_config.toml"),  # system (lowest priority)

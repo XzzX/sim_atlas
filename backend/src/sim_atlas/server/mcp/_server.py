@@ -12,9 +12,9 @@ from fastmcp.exceptions import ToolError
 from pydantic import Field
 from sim_atlas_models import ArtifactType
 
-from sim_atlas.dependencies import get_storage
-from sim_atlas.mcp_server import _format
-from sim_atlas.models import Filter
+from sim_atlas.search.queries import Filter
+from sim_atlas.server.dependencies import get_storage
+from sim_atlas.server.mcp import _format
 
 SERVER_INSTRUCTIONS = """\
 Simulation Atlas is a searchable catalog of real, installable Python functions

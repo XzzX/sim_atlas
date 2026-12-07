@@ -10,18 +10,32 @@ uv run coverage run -m pytest           # run tests with coverage
 uv run ruff check .                     # lint
 uv run ruff format --check .            # check formatting
 uv run pyright                          # type-check (strict mode)
-uv run lint-imports                     # check the import layer contracts (ADR-0028)
+uv run lint-imports                     # check the import layer contracts (ADR-0029)
+```
+
+## Layout
+
+`src/sim_atlas/` is split into layers; each may import only the layers below it, and `uv run lint-imports` enforces this (ADR-0029):
+
+```
+cli/       entry points: sim-atlas, sim-atlas-access-token
+server/    the FastAPI app; `sim_atlas.server:app` is its public import path
+           main.py (app, lifespan), api/, mcp/, security, dependencies, static_files, settings
+storage/   StorageInterface, FileSystemStorage, workflow graph
+search/    keyword, substring, semantic, fusion, embedding, queries (search request/response models)
+domain/    records (stored models), type_utils, node_text, exceptions
+static/    built frontend and web IDE (scripts/build), served by server/static_files.py
 ```
 
 ## Key Patterns
 
 - **Storage**: always interact via `storage_interface.py` (`StorageInterface`), never directly via `file_system_storage.py`; use `create_storage(path, embedding_config)` (also in `storage_interface.py`) to instantiate the backend; it never reads settings
-- **Dependency injection**: use `Depends()` for storage (`get_storage` in `dependencies.py`) and auth (`get_current_user` in `security.py`); settings are NOT injected via `Depends()` — call `load_settings()` directly (it is `lru_cache`-cached), and only from the server modules (`main.py`, `security.py`, `cli/`), never at import time or from `storage/`, `search/` or `embedding.py`
-- **Models**: Pydantic v2. The wire schema shared with the toolkit (`NodeRequest` API write input, `NodeResponse` API read output, `Annotation`/`Reference` and their `…Response` counterparts, `Wf*`, execution results) lives in the `sim-atlas-models` package; import it from `sim_atlas_models`. `models.py` holds only backend-only models: `NodeMetadata` (internal storage schema, extends `NodeResponse`), the search/filter/suggest models and `ExecutionResultMetadata`. `NdArray` is a custom Pydantic type for gzip-compressed numpy arrays (embeddings). Request models forbid server-owned fields (ADR-0024); `compose_node`/`compose_execution_result` build the stored record from the request dump. Derived fields (`used_by`, `connections`, reference `artifact_type`) are never stored: `strip_derived` clears them on every write and load, `WorkflowGraph.hydrate` fills them on every node storage hands out (including create/update results and conflict errors); both share one helper in `storage/workflow_graph.py`
+- **Dependency injection**: use `Depends()` for storage (`get_storage` in `server/dependencies.py`) and auth (`get_current_user` in `server/security.py`); settings are NOT injected via `Depends()` — call `load_settings()` directly (it is `lru_cache`-cached), and only from `server/` and `cli/`, never at import time or from `storage/`, `search/` or `domain/`
+- **Models**: Pydantic v2. The wire schema shared with the toolkit (`NodeRequest` API write input, `NodeResponse` API read output, `Annotation`/`Reference` and their `…Response` counterparts, `Wf*`, execution results) lives in the `sim-atlas-models` package; import it from `sim_atlas_models`. Backend-only models: `domain/records.py` holds `NodeMetadata` (internal storage schema, extends `NodeResponse`) and `ExecutionResultMetadata`; `search/queries.py` holds the search/filter/suggest models. `NdArray` is a custom Pydantic type for gzip-compressed numpy arrays (embeddings). Request models forbid server-owned fields (ADR-0024); `compose_node`/`compose_execution_result` build the stored record from the request dump. Derived fields (`used_by`, `connections`, reference `artifact_type`) are never stored: `strip_derived` clears them on every write and load, `WorkflowGraph.hydrate` fills them on every node storage hands out (including create/update results and conflict errors); both share one helper in `storage/workflow_graph.py`
 - **Auth**: JWT tokens carried in `x-api-key` header; `get_current_user` dependency enforces auth on write routes; read routes are public
-- **MCP**: served via FastMCP from the `mcp_server/` package, mounted at `/mcp` in `main.py`; a curated, read-only surface of four Python-vocabulary tools (`search_functions`, `find_by_signature`, `get_function`, `get_workflow_source`) aimed at CLI coding agents, decoupled from the REST routes rather than auto-derived from them (ADR-0019). Output is Python-shaped — a call signature, an import line and an install hint — rendered by `mcp_server/_format.py`; never add a write tool.
-- **Embeddings**: `embedding.py` (providers: fastembed, openai, voyageai, each an optional extra imported lazily); takes an `EmbeddingConfig` argument and never reads settings; raises `AINotConfiguredError` (from `exceptions.py`) when the config is incomplete or the extra is missing. `FileSystemStorage` likewise takes `embedding_config` in its constructor; only `Settings.embedding_config()` maps settings to it, and `main.py`'s lifespan passes it to `create_storage()`
-- **Config**: all settings via `settings.py` (`pydantic-settings`); loaded from TOML files at `/etc/sim_atlas_config.toml`, `~/.sim_atlas_config.toml`, or `.sim_atlas_config.toml`; never hardcode secrets or URLs
+- **MCP**: served via FastMCP from the `server/mcp/` package, mounted at `/mcp` in `server/main.py`; a curated, read-only surface of four Python-vocabulary tools (`search_functions`, `find_by_signature`, `get_function`, `get_workflow_source`) aimed at CLI coding agents, decoupled from the REST routes rather than auto-derived from them (ADR-0019). Output is Python-shaped — a call signature, an import line and an install hint — rendered by `server/mcp/_format.py`; never add a write tool.
+- **Embeddings**: `search/embedding.py` (providers: fastembed, openai, voyageai, each an optional extra imported lazily); takes an `EmbeddingConfig` argument and never reads settings; raises `AINotConfiguredError` (from `domain/exceptions.py`) when the config is incomplete or the extra is missing. `FileSystemStorage` likewise takes `embedding_config` in its constructor; only `Settings.embedding_config()` maps settings to it, and the lifespan in `server/main.py` passes it to `create_storage()`
+- **Config**: all settings via `server/settings.py` (`pydantic-settings`); loaded from TOML files at `/etc/sim_atlas_config.toml`, `~/.sim_atlas_config.toml`, or `.sim_atlas_config.toml`; never hardcode secrets or URLs
 - **CLI**: entry points live in `cli/` (`server.py` starts the server, `token.py` issues JWT tokens)
 
 ## Libraries

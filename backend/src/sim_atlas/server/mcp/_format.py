@@ -13,8 +13,8 @@ from sim_atlas_models import (
     ReferenceResponse,
 )
 
-from sim_atlas.models import ScoredSearchResponse
-from sim_atlas.node_text import short_description
+from sim_atlas.domain.node_text import short_description
+from sim_atlas.search.queries import ScoredSearchResponse
 
 Node = NodeResponse
 

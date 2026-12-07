@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by [ADR-0029](0029-backend-layer-folders.md)
 date: 2026-12-07
 deciders: Sebastian Eibl
 scope: backend

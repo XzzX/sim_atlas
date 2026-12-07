@@ -2,14 +2,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from sim_atlas.dependencies import get_storage
-from sim_atlas.models import (
+from sim_atlas.search.queries import (
     FilterOptions,
     ScoredSearchResponse,
     SearchRequest,
     Suggestion,
     SuggestRequest,
 )
+from sim_atlas.server.dependencies import get_storage
 from sim_atlas.storage.storage_interface import StorageInterface
 
 router = APIRouter()

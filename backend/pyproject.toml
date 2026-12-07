@@ -71,25 +71,33 @@ sim-atlas-access-token = "sim_atlas.cli:token"
 sim-atlas = "sim_atlas.cli:backend"
 
 [tool.fastapi]
-entrypoint = "sim_atlas.main:app"
+entrypoint = "sim_atlas.server:app"
 
 [tool.importlinter]
 root_package = "sim_atlas"
 include_external_packages = true
 
-# Each layer may import only the layers below it (ADR-0028). `|` separates
+# Each layer may import only the layers below it (ADR-0029). `|` separates
 # siblings that must not import each other, `:` siblings that may.
 [[tool.importlinter.contracts]]
 name = "Backend layers"
 type = "layers"
 layers = [
     "sim_atlas.cli",
-    "sim_atlas.main",
-    "sim_atlas.api | sim_atlas.mcp_server",
-    "sim_atlas.security : sim_atlas.dependencies : sim_atlas.static_files : sim_atlas.settings",
+    "sim_atlas.server",
     "sim_atlas.storage",
-    "sim_atlas.search : sim_atlas.embedding",
-    "sim_atlas.models : sim_atlas.type_utils : sim_atlas.node_text : sim_atlas.exceptions",
+    "sim_atlas.search",
+    "sim_atlas.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "Server layers"
+type = "layers"
+containers = ["sim_atlas.server"]
+layers = [
+    "main",
+    "api | mcp",
+    "security : dependencies : static_files : settings",
 ]
 
 # Storage, search and the domain modules stay usable without the server stack.
@@ -99,11 +107,7 @@ type = "forbidden"
 source_modules = [
     "sim_atlas.storage",
     "sim_atlas.search",
-    "sim_atlas.embedding",
-    "sim_atlas.models",
-    "sim_atlas.type_utils",
-    "sim_atlas.node_text",
-    "sim_atlas.exceptions",
+    "sim_atlas.domain",
 ]
 forbidden_modules = [
     "fastapi",

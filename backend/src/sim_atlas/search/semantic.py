@@ -11,7 +11,7 @@ from collections.abc import Iterable
 
 import numpy as np
 
-from sim_atlas.models import NodeMetadata
+from sim_atlas.domain.records import NodeMetadata
 
 
 def cosine_similarity(vec1: np.ndarray, vec2: np.ndarray) -> float:

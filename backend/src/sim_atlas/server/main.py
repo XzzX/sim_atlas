@@ -4,17 +4,13 @@ from importlib.metadata import version
 from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 
-from sim_atlas.api import api_router
-from sim_atlas.dependencies import set_storage
-from sim_atlas.exceptions import AINotConfiguredError
-from sim_atlas.mcp_server import mcp, mcp_app
-from sim_atlas.settings import load_settings
-from sim_atlas.static_files import mount_spas
+from sim_atlas.domain.exceptions import AINotConfiguredError
+from sim_atlas.server.api import api_router
+from sim_atlas.server.dependencies import set_storage
+from sim_atlas.server.mcp import mcp_app
+from sim_atlas.server.settings import load_settings
+from sim_atlas.server.static_files import mount_spas
 from sim_atlas.storage.storage_interface import create_storage
-
-# `mcp` is re-exported here (in addition to `app`) because tests import it from
-# `sim_atlas.main`; `__all__` marks it as an intentional re-export.
-__all__ = ["app", "mcp"]
 
 
 @asynccontextmanager

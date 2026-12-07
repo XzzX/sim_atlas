@@ -32,8 +32,8 @@ from sim_atlas_models import (
     WfOutputNode,
 )
 
-from sim_atlas.main import app
-from sim_atlas.security import Creator, get_current_user
+from sim_atlas.server import app
+from sim_atlas.server.security import Creator, get_current_user
 from sim_atlas.storage.file_system_storage import FileSystemStorage
 
 FIXTURE = (
@@ -53,7 +53,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient]:
     def _create_storage(*_args: object) -> FileSystemStorage:
         return storage
 
-    monkeypatch.setattr("sim_atlas.main.create_storage", _create_storage)
+    monkeypatch.setattr("sim_atlas.server.main.create_storage", _create_storage)
     app.dependency_overrides[get_current_user] = lambda: Creator(
         name="Fixture Creator", email="creator@example.com"
     )

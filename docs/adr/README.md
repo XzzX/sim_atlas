@@ -62,4 +62,5 @@ A decision that affects multiple components lists all values, e.g. `scope: [back
 | [0025](0025-two-phase-parser-pipeline.md) | Two-phase parsers driven by a worklist pipeline | accepted | toolkit |
 | [0026](0026-explicit-parser-list-and-entry-points.md) | Explicit, ordered parser list; entry points for lookup only | accepted | toolkit |
 | [0027](0027-generated-typescript-api-schema.md) | Generate the TypeScript API schemas from the backend's OpenAPI schema | accepted | backend, toolkit, frontend, web-ide |
-| [0028](0028-enforced-backend-layers.md) | Enforced import layers in the backend | accepted | backend |
+| [0028](0028-enforced-backend-layers.md) | Enforced import layers in the backend | superseded by 0029 | backend |
+| [0029](0029-backend-layer-folders.md) | One folder per backend layer, with `sim_atlas.server:app` as the app's import path | accepted | backend |

@@ -19,15 +19,15 @@ import numpy as np
 import pytest
 
 import sim_atlas.storage.file_system_storage as fss
-from sim_atlas import embedding
-from sim_atlas.embedding import (
+from sim_atlas.domain.exceptions import AINotConfiguredError
+from sim_atlas.search import embedding
+from sim_atlas.search.embedding import (
     EmbeddingConfig,
     Provider,
     create_embedding,
     load_embedder,
 )
-from sim_atlas.exceptions import AINotConfiguredError
-from sim_atlas.settings import Settings
+from sim_atlas.server.settings import Settings
 from sim_atlas.storage.file_system_storage import FileSystemStorage
 from sim_atlas.storage.storage_interface import create_storage
 
@@ -66,7 +66,7 @@ def _run(code: str, cwd: Path, env: dict[str, str]) -> None:
 def test_importing_the_app_loads_no_ai_package(tmp_path: Path) -> None:
     env = {**os.environ, "SIM_ATLAS_JWT_SECRET": "test-secret"}
     _run(
-        "import sys, sim_atlas.main\n"
+        "import sys, sim_atlas.server\n"
         f"loaded = sorted(m for m in {_AI_MODULES!r} if m in sys.modules)\n"
         "assert not loaded, loaded\n",
         tmp_path,
@@ -78,7 +78,7 @@ def test_importing_the_app_writes_no_config_file(tmp_path: Path) -> None:
     """Settings are read when the server starts, not when the app is imported."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("SIM_ATLAS_")}
     env["HOME"] = str(tmp_path)
-    _run("import sim_atlas.main\n", tmp_path, env)
+    _run("import sim_atlas.server\n", tmp_path, env)
     assert list(tmp_path.iterdir()) == []
 
 
@@ -89,7 +89,7 @@ def test_embedding_and_storage_work_without_settings(tmp_path: Path) -> None:
         "import asyncio, sys\n"
         "import numpy as np\n"
         "import sim_atlas.storage.file_system_storage as fss\n"
-        "from sim_atlas.embedding import EmbeddingConfig\n"
+        "from sim_atlas.search.embedding import EmbeddingConfig\n"
         "calls = []\n"
         "async def fake(config, documents, input_type='document'):\n"
         "    calls.append(config)\n"
@@ -99,7 +99,7 @@ def test_embedding_and_storage_work_without_settings(tmp_path: Path) -> None:
         "storage = fss.FileSystemStorage(path=None, embedding_config=cfg)\n"
         "asyncio.run(storage.search_hybrid('anything'))\n"
         "assert calls == [cfg], calls\n"
-        "for m in ('sim_atlas.settings', 'fastapi'):\n"
+        "for m in ('sim_atlas.server.settings', 'fastapi'):\n"
         "    assert m not in sys.modules, m\n",
         tmp_path,
         env,

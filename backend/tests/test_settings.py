@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from sim_atlas import settings as settings_module
-from sim_atlas.settings import CONFIG_TEMPLATE, load_settings
+from sim_atlas.server import settings as settings_module
+from sim_atlas.server.settings import CONFIG_TEMPLATE, load_settings
 
 MIN_COMMENT_LINES = 15
 OWNER_ONLY_MODE = 0o600

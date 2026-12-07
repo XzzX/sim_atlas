@@ -10,6 +10,7 @@ uv run coverage run -m pytest           # run tests with coverage
 uv run ruff check .                     # lint
 uv run ruff format --check .            # check formatting
 uv run pyright                          # type-check (strict mode)
+uv run lint-imports                     # check the import layer contracts (ADR-0028)
 ```
 
 ## Key Patterns
@@ -68,7 +69,7 @@ The test: Every changed line should trace directly to the user's request.
 
 ## Code Quality — Write It Right First Time
 
-**Run `uv run ruff check . && uv run ruff format --check . && uv run pyright` before declaring done. Fix all errors before moving on.**
+**Run `uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run lint-imports` before declaring done. Fix all errors before moving on.**
 
 ### Type safety (Pyright strict)
 - Annotate every function parameter and return type — no implicit `Any`.

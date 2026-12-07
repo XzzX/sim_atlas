@@ -1,6 +1,6 @@
 [project]
 name = "sim-atlas"
-version = "0.0.19"
+version = "0.20.0"
 description = "Search and discovery platform for simulation nodes — Python functions and workflow definitions used in scientific computing."
 authors = [
   { name = "Sebastian Eibl", email = "sebastian.eibl@mpcdf.mpg.de"},
@@ -36,7 +36,7 @@ dependencies = [
     "numpy>=2.3.2; python_version >= '3.14'",
     "pydantic-settings[toml]>=2.13.1",
     "pyjwt>=2.12.1",
-    "sim-atlas-models==0.0.19",
+    "sim-atlas-models==0.20.0",
     "uvicorn[standard]>=0.38.0",
 ]
 

@@ -1,6 +1,6 @@
 [project]
 name = "sim-atlas-models"
-version = "0.0.19"
+version = "0.20.0"
 description = "Shared wire models (Pydantic) of the Simulation Atlas REST API, used by the sim-atlas backend and toolkit"
 authors = [
   { name = "Sebastian Eibl", email = "sebastian.eibl@mpcdf.mpg.de"},

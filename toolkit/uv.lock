@@ -576,7 +576,7 @@ wheels = [
 
 [[package]]
 name = "sim-atlas-models"
-version = "0.0.19"
+version = "0.20.0"
 source = { editable = "../models" }
 dependencies = [
     { name = "pydantic" },
@@ -597,7 +597,7 @@ dev = [
 
 [[package]]
 name = "sim-atlas-toolkit"
-version = "0.0.19"
+version = "0.20.0"
 source = { editable = "." }
 dependencies = [
     { name = "griffe" },

@@ -6,8 +6,11 @@ identified ids and every uploaded request must match. (#227 turns these into
 golden values when the legacy code is deleted.)
 """
 
+import importlib
+import sys
 import textwrap
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -17,6 +20,7 @@ from sim_atlas_models import NodeRequest
 from sim_atlas_toolkit.context import ParseContext
 from sim_atlas_toolkit.node_store import NodeResult
 from sim_atlas_toolkit.parsers import (
+    flowrep_parser,
     python_function,
     python_workflow_definition,
 )
@@ -25,6 +29,15 @@ from sim_atlas_toolkit.plugin import Parser
 from sim_atlas_toolkit.settings import ToolkitSettings
 
 from .mock_api import MockNodeStore
+from .test_flowrep import (
+    kinetic_energy,
+    linear,
+    outer,
+    reused_twice,
+    undecorated_add,
+)
+from .test_flowrep_dataclass import Point, x_of
+from .test_flowrep_parser import run_linear
 
 LegacyParse = Callable[[ParseContext, Any], Awaitable[list[NodeResult]]]
 
@@ -79,6 +92,18 @@ def _pwd_workflow() -> Any:
     )
 
 
+DUMMY_MODULE_SRC = Path(__file__).parents[2] / "e2e" / "dummy_module" / "src"
+
+
+def _dummy_module_flowrep(name: str) -> Any:
+    """*name* from the e2e ``dummy_module.flowrep``, which ``scripts/seed``
+    uploads; it is not installed in the toolkit environment, so it is
+    imported from source."""
+    if str(DUMMY_MODULE_SRC) not in sys.path:
+        sys.path.insert(0, str(DUMMY_MODULE_SRC))
+    return getattr(importlib.import_module("dummy_module.flowrep"), name)
+
+
 CASES: list[tuple[str, LegacyParse, Callable[[], Parser], Callable[[], Any]]] = [
     (
         "function",
@@ -109,6 +134,60 @@ CASES: list[tuple[str, LegacyParse, Callable[[], Parser], Callable[[], Any]]] = 
         python_workflow_definition.parse,
         python_workflow_definition.PythonWorkflowDefinitionParser,
         _pwd_workflow,
+    ),
+    (
+        "flowrep_atomic",
+        flowrep_parser.parse,
+        flowrep_parser.FlowrepParser,
+        lambda: kinetic_energy,
+    ),
+    (
+        "flowrep_plain_function",
+        flowrep_parser.parse,
+        flowrep_parser.FlowrepParser,
+        lambda: undecorated_add,
+    ),
+    (
+        "flowrep_dataclass",
+        flowrep_parser.parse,
+        flowrep_parser.FlowrepParser,
+        lambda: Point,
+    ),
+    (
+        "flowrep_workflow",
+        flowrep_parser.parse,
+        flowrep_parser.FlowrepParser,
+        lambda: linear,
+    ),
+    (
+        "flowrep_nested_workflow",
+        flowrep_parser.parse,
+        flowrep_parser.FlowrepParser,
+        lambda: outer,
+    ),
+    (
+        "flowrep_reused_child",
+        flowrep_parser.parse,
+        flowrep_parser.FlowrepParser,
+        lambda: reused_twice,
+    ),
+    (
+        "flowrep_constant",
+        flowrep_parser.parse,
+        flowrep_parser.FlowrepParser,
+        lambda: x_of,
+    ),
+    (
+        "dummy_module_atomic",
+        flowrep_parser.parse,
+        flowrep_parser.FlowrepParser,
+        lambda: _dummy_module_flowrep("add"),
+    ),
+    (
+        "dummy_module_workflow",
+        flowrep_parser.parse,
+        flowrep_parser.FlowrepParser,
+        lambda: _dummy_module_flowrep("linear"),
     ),
 ]
 
@@ -153,7 +232,9 @@ def _fake_llm(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _dump(nodes: list[NodeRequest]) -> list[dict[str, Any]]:
-    return [n.model_dump(mode="json") for n in nodes]
+    """Requests in id order: children are built concurrently by the pipeline
+    but sequentially by the legacy ``parse``."""
+    return sorted((n.model_dump(mode="json") for n in nodes), key=lambda n: n["id"])
 
 
 @pytest.mark.parametrize("settings", SETTINGS.values(), ids=SETTINGS.keys())
@@ -176,10 +257,14 @@ async def test_new_parser_stores_what_legacy_parse_stores(
         {"mod": [obj]}, [parser], ParseContext(settings, new_store)
     )
 
+    # The legacy ``parse`` uploads an object's children before the object.
     assert identity is not None
-    assert [identity.node_id] == [n.id for n in legacy_store.uploaded]
+    assert identity.node_id == legacy_store.uploaded[-1].id
     assert _dump(new_store.uploaded) == _dump(legacy_store.uploaded)
-    assert result["mod"] == GroupResult(created=1, existing=0, errors=0, unparsed=0)
+    created = len({n.id for n in legacy_store.uploaded})
+    assert result["mod"] == GroupResult(
+        created=created, existing=0, errors=0, unparsed=0
+    )
 
 
 @pytest.mark.parametrize(
@@ -190,3 +275,32 @@ async def test_new_parser_stores_what_legacy_parse_stores(
 @pytest.mark.parametrize("obj", [42, "text", None, object()], ids=repr)
 def test_parsers_decline_foreign_objects(new: Callable[[], Parser], obj: Any) -> None:
     assert new().identify(obj) is None
+
+
+RUNS: dict[str, Callable[[], Any]] = {
+    "flowrep_run": lambda: run_linear(2.0),
+    "dummy_module_run": lambda: _dummy_module_flowrep("run_1"),
+}
+
+
+@pytest.mark.parametrize("settings", SETTINGS.values(), ids=SETTINGS.keys())
+@pytest.mark.parametrize("make", RUNS.values(), ids=RUNS.keys())
+async def test_flowrep_run_stores_what_legacy_parse_stores(
+    make: Callable[[], Any], settings: ToolkitSettings
+) -> None:
+    run = make()
+    legacy_store, new_store = MockNodeStore(), MockNodeStore()
+    await flowrep_parser.parse(ParseContext(settings, legacy_store), run)
+
+    result = await run_pipeline(
+        {"mod": [run]},
+        [flowrep_parser.FlowrepParser()],
+        ParseContext(settings, new_store),
+    )
+
+    assert _dump(new_store.uploaded) == _dump(legacy_store.uploaded)
+    assert [r.model_dump() for r in new_store.uploaded_execution_results] == [
+        r.model_dump() for r in legacy_store.uploaded_execution_results
+    ]
+    # The run is a container: only the workflow and its two children count.
+    assert result["mod"] == GroupResult(created=3, existing=0, errors=0, unparsed=0)

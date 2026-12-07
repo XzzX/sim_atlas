@@ -1,14 +1,22 @@
 import inspect
+from typing import Any
 
 import pytest
 from sim_atlas_models import ArtifactType, NodeRequest, PackageRef
 
 from sim_atlas_toolkit.context import ParseContext
 from sim_atlas_toolkit.parsers import python_function
-from sim_atlas_toolkit.parsers.python_function import parse
+from sim_atlas_toolkit.parsers.python_function import PythonFunctionParser
+from sim_atlas_toolkit.pipeline import GroupResult, run_pipeline
 from sim_atlas_toolkit.settings import ToolkitSettings
 
 from .mock_api import MockNodeStore
+
+
+async def parse(ctx: ParseContext, obj: Any) -> GroupResult:
+    """Store *obj* through the pipeline with only this parser."""
+    result = await run_pipeline({"mod": [obj]}, [PythonFunctionParser()], ctx)
+    return result["mod"]
 
 
 def _stub_provenance(*refs: PackageRef):
@@ -41,8 +49,8 @@ def simple(x: int, y: float) -> str:
 async def test_parse_simple_function() -> None:
     # Parse the function
     store = MockNodeStore()
-    results = await parse(ParseContext(ToolkitSettings(), store), simple)
-    assert len(results) == 1
+    result = await parse(ParseContext(ToolkitSettings(embed=False), store), simple)
+    assert result == GroupResult(created=1, existing=0, errors=0, unparsed=0)
     assert len(store.uploaded) == 1
     node = store.uploaded[0]
 

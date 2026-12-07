@@ -333,11 +333,11 @@ async def _finish(
     match draft.enrichment:
         case Enrichment.FUNCTION:
             request.docstring = await generate_docstring(
-                ctx, request.source_code, request.docstring or ""
+                ctx.settings, request.source_code, request.docstring or ""
             )
         case Enrichment.WORKFLOW:
             request.docstring = await generate_workflow_docstring(
-                ctx,
+                ctx.settings,
                 request.name,
                 request.source_code,
                 request.docstring or "",

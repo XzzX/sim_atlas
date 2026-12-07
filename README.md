@@ -55,12 +55,15 @@ export SIM_ATLAS_API_TOKEN=<token>
 
 ### 3. Upload nodes from a Python package
 
-Load the environment with the modules you want to upload. Install the sim-atlas-toolkit into this environment. And upload the module.
-For example:
+Load the environment with the modules you want to upload. Install the sim-atlas-toolkit into this environment. And upload the module,
+naming the parsers to use in the order they should be tried:
 ```bash
 uv pip install sim-atlas-toolkit
-uv run sim-atlas-upload --recursive filesystem mypackage.mymodule
+uv run sim-atlas-upload --parser python_function --recursive filesystem mypackage.mymodule
 ```
+`sim-atlas-upload --list-parsers` shows the installed parsers. For flowrep workflows, install `sim-atlas-toolkit[flowrep]`
+and put `--parser flowrep` before `--parser python_function`, or `python_function` takes flowrep's functions as plain ones
+([ADR-0026](docs/adr/0026-explicit-parser-list-and-entry-points.md)).
 
 ### 4. Explore your newely created nodes
 

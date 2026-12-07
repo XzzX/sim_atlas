@@ -8,12 +8,16 @@ import pytest
 
 from sim_atlas_toolkit import orchestrator
 from sim_atlas_toolkit.http_node_store import HttpNodeStore
-from sim_atlas_toolkit.orchestrator import upload_modules
-from sim_atlas_toolkit.parsers import python_function
+from sim_atlas_toolkit.orchestrator import ModuleUploadResult, upload_modules
+from sim_atlas_toolkit.parser_registry import ParserLoadError
+from sim_atlas_toolkit.parsers.flowrep_parser import FlowrepParser
+from sim_atlas_toolkit.parsers.python_function import PythonFunctionParser
 from sim_atlas_toolkit.settings import ToolkitSettings
 
 from .http_backend import http_backend
 from .mock_api import MockNodeStore
+
+PARSERS = ["python_function"]
 
 
 def simple(x: int, y: float) -> str:
@@ -24,7 +28,12 @@ def simple(x: int, y: float) -> str:
 def test_upload_modules_triggers_embed_by_default() -> None:
     store = MockNodeStore()
 
-    upload_modules(ToolkitSettings(), modules=["tests.test_orchestrator"], store=store)
+    upload_modules(
+        ToolkitSettings(),
+        modules=["tests.test_orchestrator"],
+        parsers=PARSERS,
+        store=store,
+    )
 
     assert store.embed_triggers == 1
 
@@ -33,7 +42,10 @@ def test_upload_modules_embed_disabled_skips_trigger() -> None:
     store = MockNodeStore()
 
     upload_modules(
-        ToolkitSettings(embed=False), modules=["tests.test_orchestrator"], store=store
+        ToolkitSettings(embed=False),
+        modules=["tests.test_orchestrator"],
+        parsers=PARSERS,
+        store=store,
     )
 
     assert store.embed_triggers == 0
@@ -43,7 +55,12 @@ def test_upload_modules_embed_not_configured_does_not_raise() -> None:
     store = MockNodeStore()
     store.embed_available = False
 
-    upload_modules(ToolkitSettings(), modules=["tests.test_orchestrator"], store=store)
+    upload_modules(
+        ToolkitSettings(),
+        modules=["tests.test_orchestrator"],
+        parsers=PARSERS,
+        store=store,
+    )
 
     assert store.embed_triggers == 0
 
@@ -55,10 +72,16 @@ def test_upload_modules_reports_existing_not_errors() -> None:
     store = MockNodeStore()
 
     first = upload_modules(
-        ToolkitSettings(), modules=["tests.test_orchestrator"], store=store
+        ToolkitSettings(),
+        modules=["tests.test_orchestrator"],
+        parsers=PARSERS,
+        store=store,
     )
     second = upload_modules(
-        ToolkitSettings(), modules=["tests.test_orchestrator"], store=store
+        ToolkitSettings(),
+        modules=["tests.test_orchestrator"],
+        parsers=PARSERS,
+        store=store,
     )
 
     assert first[0].created > 0
@@ -81,8 +104,6 @@ def test_upload_modules_caller_supplied_store_is_reusable() -> None:
     """A store passed in stays usable across ``upload_modules`` calls, each of
     which runs on its own event loop, over real connections.
 
-    Only ``python_function`` parses here: it reports store failures as upload
-    errors, where a parser that falls through on any exception would hide them.
     """
     with http_backend() as api_url:
         store = HttpNodeStore(api_url, "secret")
@@ -91,7 +112,7 @@ def test_upload_modules_caller_supplied_store_is_reusable() -> None:
             upload_modules(
                 ToolkitSettings(),
                 modules=["tests.concurrency_module"],
-                parsers=[python_function.parse],
+                parsers=PARSERS,
                 store=store,
             )
             for _ in range(2)
@@ -112,7 +133,9 @@ def test_upload_modules_closes_store_it_created(
 
     monkeypatch.setattr(orchestrator, "HttpNodeStore", make_store)
 
-    upload_modules(ToolkitSettings(), modules=["tests.test_orchestrator"])
+    upload_modules(
+        ToolkitSettings(), modules=["tests.test_orchestrator"], parsers=PARSERS
+    )
 
     (store,) = created
     assert store.uploaded
@@ -121,7 +144,8 @@ def test_upload_modules_closes_store_it_created(
 
 def test_upload_modules_runs_store_requests_concurrently() -> None:
     """With ``concurrency=N`` the objects of a module are uploaded in
-    parallel: N requests are in flight at the same time over HTTP."""
+    parallel: N creates are in flight at the same time over HTTP (the one
+    batched existence check before them is answered at once)."""
     n = 3
     in_flight = 0
     peak = 0
@@ -129,6 +153,8 @@ def test_upload_modules_runs_store_requests_concurrently() -> None:
 
     async def handler(request: httpx2.Request) -> httpx2.Response:
         nonlocal in_flight, peak
+        if request.url.path.endswith("/nodes/exists"):
+            return httpx2.Response(HTTPStatus.OK, json={"existing": []})
         in_flight += 1
         peak = max(peak, in_flight)
         if in_flight == n:
@@ -161,6 +187,7 @@ def test_upload_modules_runs_store_requests_concurrently() -> None:
     [summary] = upload_modules(
         ToolkitSettings(embed=False),
         modules=["tests.concurrency_module"],
+        parsers=PARSERS,
         concurrency=n,
         store=store,
     )
@@ -168,3 +195,70 @@ def test_upload_modules_runs_store_requests_concurrently() -> None:
     assert peak == n
     assert summary.errors == 0
     assert summary.created == n
+
+
+def test_upload_modules_resolves_parser_names_and_takes_instances() -> None:
+    by_name, by_instance = MockNodeStore(), MockNodeStore()
+
+    named = upload_modules(
+        ToolkitSettings(embed=False),
+        modules=["tests.concurrency_module"],
+        parsers=["python_function"],
+        store=by_name,
+    )
+    instances = upload_modules(
+        ToolkitSettings(embed=False),
+        modules=["tests.concurrency_module"],
+        parsers=[PythonFunctionParser()],
+        store=by_instance,
+    )
+
+    assert named == instances
+    assert [n.id for n in by_name.uploaded] == [n.id for n in by_instance.uploaded]
+
+
+def test_upload_modules_requires_a_parser() -> None:
+    with pytest.raises(ValueError, match="at least one parser"):
+        upload_modules(
+            ToolkitSettings(embed=False),
+            modules=["tests.concurrency_module"],
+            parsers=[],
+            store=MockNodeStore(),
+        )
+
+
+def test_upload_modules_rejects_an_unknown_parser_name() -> None:
+    with pytest.raises(ParserLoadError, match="unknown parser 'nope'"):
+        upload_modules(
+            ToolkitSettings(embed=False),
+            modules=["tests.concurrency_module"],
+            parsers=["python_function", "nope"],
+            store=MockNodeStore(),
+        )
+
+
+def test_child_shared_across_modules_is_uploaded_and_counted_once() -> None:
+    store = MockNodeStore()
+
+    summaries = upload_modules(
+        ToolkitSettings(embed=False),
+        modules=["tests.shared_child.first", "tests.shared_child.second"],
+        parsers=[FlowrepParser()],
+        store=store,
+    )
+
+    assert sorted(str(n.python_import) for n in store.uploaded) == [
+        "tests.shared_child.common.double",
+        "tests.shared_child.first.quadruple",
+        "tests.shared_child.second.doubled",
+    ]
+    # ``double`` counts in the first module that reached it; the plain class
+    # in ``first`` has no parser.
+    assert summaries == [
+        ModuleUploadResult(
+            "tests.shared_child.first", created=2, existing=0, errors=0, unparsed=1
+        ),
+        ModuleUploadResult(
+            "tests.shared_child.second", created=1, existing=0, errors=0, unparsed=0
+        ),
+    ]

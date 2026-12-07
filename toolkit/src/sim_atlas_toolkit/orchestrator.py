@@ -1,24 +1,22 @@
 import asyncio
+import contextlib
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import partial
-from typing import Any, Literal
-
-from tqdm.asyncio import tqdm as atqdm
+from typing import Literal
 
 from sim_atlas_toolkit.collector import collect_objects
 from sim_atlas_toolkit.context import ParseContext
 from sim_atlas_toolkit.http_node_store import HttpNodeStore
 from sim_atlas_toolkit.node_store import (
     EmbeddingNotConfiguredError,
-    NodeResult,
-    NodeStatus,
     NodeStore,
     NodeStoreError,
 )
+from sim_atlas_toolkit.parser_registry import load_parser
+from sim_atlas_toolkit.pipeline import run_pipeline
+from sim_atlas_toolkit.plugin import Parser
 from sim_atlas_toolkit.settings import ToolkitSettings
-from sim_atlas_toolkit.uploader import upload
 
 logger = logging.getLogger(__name__)
 
@@ -31,102 +29,55 @@ class ModuleUploadResult:
     created: int
     existing: int
     errors: int
+    unparsed: int
+    """Objects, children included, that no parser identified."""
 
 
 async def _upload_modules_async(  # noqa: PLR0913
     settings: ToolkitSettings,
     modules: list[str],
+    *,
+    parsers: Sequence[Parser],
     recursive: Literal["no", "import", "filesystem"] = "no",
-    update_existing: bool = False,
-    parsers: list[Callable[..., Awaitable[list[NodeResult]]]] | None = None,
     module_allowlist: list[str] | None = None,
     concurrency: int = 10,
     store: NodeStore | None = None,
-    **kwargs: dict[str, Any],
 ) -> list[ModuleUploadResult]:
     if concurrency < 1:
         raise ValueError("concurrency must be >= 1")
-    upload_all = partial(
-        _upload_with_context,
-        modules=modules,
-        recursive=recursive,
-        update_existing=update_existing,
-        parsers=parsers,
-        module_allowlist=module_allowlist,
-        concurrency=concurrency,
-        **kwargs,
-    )
     # A caller-supplied store belongs to the caller and stays open; a store
     # created here is closed when the upload finishes.
-    if store is not None:
-        return await upload_all(ParseContext(settings=settings, store=store))
-    async with HttpNodeStore(settings.api_url, settings.api_token) as owned:
-        return await upload_all(ParseContext(settings=settings, store=owned))
+    owned = (
+        contextlib.nullcontext(store)
+        if store is not None
+        else HttpNodeStore(settings.api_url, settings.api_token)
+    )
+    async with owned as active:
+        ctx = ParseContext(settings=settings, store=active)
+        return await _upload(
+            ctx, modules, parsers, recursive, module_allowlist, concurrency
+        )
 
 
-async def _upload_with_context(  # noqa: PLR0913
+async def _upload(  # noqa: PLR0913
     ctx: ParseContext,
     modules: list[str],
+    parsers: Sequence[Parser],
     recursive: Literal["no", "import", "filesystem"],
-    update_existing: bool,
-    parsers: list[Callable[..., Awaitable[list[NodeResult]]]] | None,
     module_allowlist: list[str] | None,
     concurrency: int,
-    **kwargs: dict[str, Any],
 ) -> list[ModuleUploadResult]:
-    semaphore = asyncio.Semaphore(concurrency)
-
-    async def upload_object(obj: Any) -> tuple[int, int, int]:
-        async with semaphore:
-            try:
-                node_results = await upload(
-                    ctx,
-                    obj,
-                    update_existing=update_existing,
-                    parsers=parsers,
-                    **kwargs,
-                )
-            except Exception:
-                logger.exception("Failed to upload object %s", obj)
-                return 0, 0, 1
-
-            if not node_results:
-                logger.warning(f"No results received for object {obj}")
-                return 0, 0, 1
-
-            created = sum(
-                1 for result in node_results if result.status is NodeStatus.CREATED
-            )
-            return created, len(node_results) - created, 0
-
-    summaries: list[ModuleUploadResult] = []
-    for module_name in modules:
-        collected_objects = collect_objects(
-            module_name,
-            recursive=recursive,
-            module_allowlist=module_allowlist,
+    seeds = {
+        module: collect_objects(
+            module, recursive=recursive, module_allowlist=module_allowlist
         )
-        logger.info(f"Collected {len(collected_objects)} objects from {module_name}")
+        for module in modules
+    }
+    for module, objects in seeds.items():
+        logger.info("Collected %d objects from %s", len(objects), module)
 
-        results: list[tuple[int, int, int]] = await atqdm.gather(  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-            *[upload_object(obj) for obj in collected_objects],
-            desc="Uploading objects",
-            unit="object",
-            total=len(collected_objects),
-        )
-
-        created = sum(r[0] for r in results)
-        existing = sum(r[1] for r in results)
-        errors = sum(r[2] for r in results)
-
-        logger.info(
-            f"Upload summary for {module_name}: {created} created, {existing} existing, {errors} errors"
-        )
-        summaries.append(
-            ModuleUploadResult(
-                module=module_name, created=created, existing=existing, errors=errors
-            )
-        )
+    # One run for all modules, so a node they share is handled once.
+    groups = await run_pipeline(seeds, parsers, ctx, concurrency=concurrency)
 
     if ctx.settings.embed:
         try:
@@ -141,32 +92,49 @@ async def _upload_with_context(  # noqa: PLR0913
         except Exception:
             logger.exception("Failed to trigger embedding")
 
-    return summaries
+    return [
+        ModuleUploadResult(
+            module=module,
+            created=groups[module].created,
+            existing=groups[module].existing,
+            errors=groups[module].errors,
+            unparsed=groups[module].unparsed,
+        )
+        for module in modules
+    ]
 
 
 def upload_modules(  # noqa: PLR0913
     settings: ToolkitSettings,
     modules: list[str],
+    *,
+    parsers: Sequence[Parser | str],
     recursive: Literal["no", "import", "filesystem"] = "no",
     update_existing: bool = False,
-    parsers: list[Callable[..., Awaitable[list[NodeResult]]]] | None = None,
     module_allowlist: list[str] | None = None,
     concurrency: int = 10,
     store: NodeStore | None = None,
-    **kwargs: dict[str, Any],
 ) -> list[ModuleUploadResult]:
+    """Upload every object collected from *modules* and what they reference.
+
+    *parsers* are asked in this order for every object, children included;
+    the first that identifies it wins (ADR-0026). A name is looked up among
+    the installed parsers. *update_existing* is accepted but has no effect yet.
+    """
+    if not parsers:
+        raise ValueError("upload_modules needs at least one parser")
+    resolved = [load_parser(p) if isinstance(p, str) else p for p in parsers]
+
     async def run() -> list[ModuleUploadResult]:
         try:
             return await _upload_modules_async(
                 settings,
                 modules=modules,
+                parsers=resolved,
                 recursive=recursive,
-                update_existing=update_existing,
-                parsers=parsers,
                 module_allowlist=module_allowlist,
                 concurrency=concurrency,
                 store=store,
-                **kwargs,
             )
         finally:
             # The event loop ends with this call. Release the caller's store

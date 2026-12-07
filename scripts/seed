@@ -17,6 +17,9 @@ fi
 # Reinstalled every time so the upload uses the current toolkit source.
 uv pip install dummy_module/. ../toolkit/.
 
+# flowrep first: it also claims dummy_module.functions' plain functions (via
+# flowrep.parse_atomic), as the e2e checks expect; python_function catches the rest.
 uv run sim-atlas-upload dummy_module dummy_module.flowrep \
+  --parser flowrep --parser python_function \
   --allowed-modules flowrep \
   "$@"

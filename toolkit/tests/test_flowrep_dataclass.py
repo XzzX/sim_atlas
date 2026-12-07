@@ -8,12 +8,12 @@ import dataclasses
 from typing import Annotated
 
 import flowrep as fr
-import pytest
 from sim_atlas_models import Annotation, ArtifactType, WfConstantNode, WfEdge
 
 from sim_atlas_toolkit.context import ParseContext
+from sim_atlas_toolkit.parsers.flowrep_parser import FlowrepParser
+from sim_atlas_toolkit.pipeline import GroupResult, run_pipeline
 from sim_atlas_toolkit.settings import ToolkitSettings
-from sim_atlas_toolkit.uploader import upload
 
 from .mock_api import MockNodeStore
 
@@ -47,16 +47,21 @@ class PlainPoint:
     x: float
 
 
-def _ctx(store: MockNodeStore) -> ParseContext:
-    return ParseContext(ToolkitSettings(), store)
+async def upload(store: MockNodeStore, obj: object) -> GroupResult:
+    result = await run_pipeline(
+        {"mod": [obj]},
+        [FlowrepParser()],
+        ParseContext(ToolkitSettings(embed=False), store),
+    )
+    return result["mod"]
 
 
 async def test_flowrep_dataclass_is_one_constructor_node() -> None:
     store = MockNodeStore()
 
-    results = await upload(_ctx(store), Point)
+    result = await upload(store, Point)
 
-    assert len(results) == 1
+    assert result == GroupResult(created=1, existing=0, errors=0, unparsed=0)
     [node] = store.uploaded
     assert node.artifact_type == ArtifactType.FUNCTION
     assert node.name == f"{__name__}.Point"
@@ -76,16 +81,16 @@ async def test_flowrep_dataclass_is_one_constructor_node() -> None:
 async def test_plain_dataclass_is_not_uploaded() -> None:
     store = MockNodeStore()
 
-    with pytest.raises(ValueError, match="No parser available"):
-        await upload(_ctx(store), PlainPoint)
+    result = await upload(store, PlainPoint)
 
+    assert result == GroupResult(created=0, existing=0, errors=0, unparsed=1)
     assert store.uploaded == []
 
 
 async def test_field_access_uploads_get_attr_and_a_constant_node() -> None:
     store = MockNodeStore()
 
-    await upload(_ctx(store), x_of)
+    await upload(store, x_of)
 
     workflow = store.uploaded[-1]
     assert workflow.artifact_type == ArtifactType.WORKFLOW

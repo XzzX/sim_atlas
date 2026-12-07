@@ -2,7 +2,7 @@ import argparse
 
 import jwt
 
-from sim_atlas.settings import load_settings
+from sim_atlas.server.settings import load_settings
 
 
 def create_access_token(

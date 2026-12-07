@@ -42,7 +42,8 @@ from sim_atlas_models import (
     WfOutputNode,
 )
 
-from sim_atlas.models import Filter, FilterOptions, NodeMetadata, ScoredSearchResponse
+from sim_atlas.domain.records import NodeMetadata
+from sim_atlas.search.queries import Filter, FilterOptions, ScoredSearchResponse
 from sim_atlas.storage.storage_interface import (
     NodeAlreadyExistsError,
     NodeDuplicateError,

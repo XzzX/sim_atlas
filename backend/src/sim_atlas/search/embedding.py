@@ -15,7 +15,7 @@ from typing import Literal
 
 import numpy as np
 
-from sim_atlas.exceptions import AINotConfiguredError
+from sim_atlas.domain.exceptions import AINotConfiguredError
 
 logger = logging.getLogger(__name__)
 

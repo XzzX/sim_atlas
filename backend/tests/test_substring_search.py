@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sim_atlas.models import NodeMetadata
+from sim_atlas.domain.records import NodeMetadata
 from sim_atlas.search import substring
 
 from .test_storage_interface import make_node

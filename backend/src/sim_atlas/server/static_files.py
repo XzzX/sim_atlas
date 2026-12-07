@@ -6,7 +6,8 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-STATIC_DIR = Path(__file__).parent / "static"
+# The web apps are built into sim_atlas/static/ (scripts/build).
+STATIC_DIR = Path(__file__).parent.parent / "static"
 
 
 async def _redirect_to_ide(request: Request) -> RedirectResponse:

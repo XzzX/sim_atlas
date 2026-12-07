@@ -22,8 +22,8 @@ import numpy as np
 import pytest
 
 import sim_atlas.storage.file_system_storage as fss
-from sim_atlas.embedding import EmbeddingConfig
-from sim_atlas.models import NodeMetadata
+from sim_atlas.domain.records import NodeMetadata
+from sim_atlas.search.embedding import EmbeddingConfig
 from sim_atlas.storage.file_system_storage import FileSystemStorage
 
 from .test_storage_interface import make_node, make_workflow

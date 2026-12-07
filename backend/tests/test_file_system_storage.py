@@ -23,13 +23,9 @@ from sim_atlas_models import (
 )
 
 import sim_atlas.storage.file_system_storage as fss
-from sim_atlas.embedding import EmbeddingConfig
-from sim_atlas.models import (
-    ExecutionResultMetadata,
-    Filter,
-    NodeMetadata,
-    ScoredSearchResponse,
-)
+from sim_atlas.domain.records import ExecutionResultMetadata, NodeMetadata
+from sim_atlas.search.embedding import EmbeddingConfig
+from sim_atlas.search.queries import Filter, ScoredSearchResponse
 from sim_atlas.storage.file_system_storage import FileSystemStorage
 from sim_atlas.storage.storage_interface import (
     NodeAlreadyExistsError,

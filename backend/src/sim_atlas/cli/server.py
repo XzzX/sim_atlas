@@ -38,7 +38,7 @@ def parse_args():
 def main():
     args = parse_args()
     uvicorn.run(
-        "sim_atlas.main:app",
+        "sim_atlas.server:app",
         host=args.host,
         port=args.port,
         reload=args.reload,

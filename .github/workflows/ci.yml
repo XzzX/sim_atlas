@@ -158,7 +158,7 @@ jobs:
       - name: Run pyright
         run: uv run pyright
 
-      # The backend's layer contracts (ADR-0028); the import graph does not
+      # The backend's layer contracts (ADR-0029); the import graph does not
       # depend on the interpreter.
       - name: Run import-linter
         if: matrix.project == 'backend' && matrix.python-version == '3.12'

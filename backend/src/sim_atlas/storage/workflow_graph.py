@@ -18,7 +18,7 @@ from sim_atlas_models import (
     WfFunctionNode,
 )
 
-from sim_atlas.models import NodeMetadata
+from sim_atlas.domain.records import NodeMetadata
 
 # (node id, port label, is_output)
 _PortKey = tuple[str, str, bool]

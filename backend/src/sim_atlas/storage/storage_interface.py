@@ -6,17 +6,16 @@ from collections.abc import Collection
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sim_atlas.models import (
-    ExecutionResultMetadata,
+from sim_atlas.domain.records import ExecutionResultMetadata, NodeMetadata
+from sim_atlas.search.queries import (
     Filter,
     FilterOptions,
-    NodeMetadata,
     ScoredSearchResponse,
     Suggestion,
 )
 
 if TYPE_CHECKING:
-    from sim_atlas.embedding import EmbeddingConfig
+    from sim_atlas.search.embedding import EmbeddingConfig
 
 logger = logging.getLogger(__name__)
 
@@ -254,7 +253,7 @@ def create_storage(
     would block the event loop, and a broken install should degrade to keyword
     search instead of failing every search.
     """
-    from sim_atlas.embedding import load_embedder  # noqa: PLC0415
+    from sim_atlas.search.embedding import load_embedder  # noqa: PLC0415
     from sim_atlas.storage.file_system_storage import FileSystemStorage  # noqa: PLC0415
 
     if embedding_config is not None:

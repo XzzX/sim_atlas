@@ -25,7 +25,7 @@ from collections.abc import Iterable
 from functools import lru_cache
 from math import log
 
-from sim_atlas.models import NodeMetadata
+from sim_atlas.domain.records import NodeMetadata
 
 # Identifiers are the point: splitting on every non-alphanumeric turns
 # "ase.md.get_temperature" into the tokens a sentence-shaped query contains.

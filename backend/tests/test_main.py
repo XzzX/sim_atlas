@@ -31,13 +31,14 @@ from sim_atlas_models import (
     WfOutputNode,
 )
 
-from sim_atlas.api.execution_results import compose_execution_result
-from sim_atlas.api.nodes import compose_node
-from sim_atlas.embedding import EmbeddingConfig
-from sim_atlas.main import app, mcp
-from sim_atlas.models import ScoredSearchResponse, SearchResults
-from sim_atlas.security import Creator, get_current_user
-from sim_atlas.static_files import is_asset_path
+from sim_atlas.search.embedding import EmbeddingConfig
+from sim_atlas.search.queries import ScoredSearchResponse, SearchResults
+from sim_atlas.server import app
+from sim_atlas.server.api.execution_results import compose_execution_result
+from sim_atlas.server.api.nodes import compose_node
+from sim_atlas.server.mcp import mcp
+from sim_atlas.server.security import Creator, get_current_user
+from sim_atlas.server.static_files import is_asset_path
 from sim_atlas.storage.file_system_storage import FileSystemStorage
 
 from .test_storage_interface import make_node
@@ -129,7 +130,7 @@ def client(
     def _create_storage(*_args: object) -> FileSystemStorage:
         return storage
 
-    monkeypatch.setattr("sim_atlas.main.create_storage", _create_storage)
+    monkeypatch.setattr("sim_atlas.server.main.create_storage", _create_storage)
     app.dependency_overrides[get_current_user] = lambda: TEST_CREATOR
     with TestClient(app) as c:
         yield cast(ApiClient, c)
@@ -143,7 +144,7 @@ def unauthed_client(
     def _create_storage(*_args: object) -> FileSystemStorage:
         return storage
 
-    monkeypatch.setattr("sim_atlas.main.create_storage", _create_storage)
+    monkeypatch.setattr("sim_atlas.server.main.create_storage", _create_storage)
     with TestClient(app) as c:
         yield cast(ApiClient, c)
     app.dependency_overrides.clear()

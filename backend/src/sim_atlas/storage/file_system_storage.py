@@ -13,20 +13,20 @@ from typing import IO
 from pydantic import BaseModel
 from sim_atlas_models import AnnotationResponse, ArtifactType, NodeResponse
 
-from sim_atlas.embedding import EmbeddingConfig, create_embedding
-from sim_atlas.exceptions import AINotConfiguredError
-from sim_atlas.models import (
-    ExecutionResultMetadata,
+from sim_atlas.domain.exceptions import AINotConfiguredError
+from sim_atlas.domain.node_text import short_description
+from sim_atlas.domain.records import ExecutionResultMetadata, NodeMetadata
+from sim_atlas.domain.type_utils import collect_datatypes, datatype_matches
+from sim_atlas.search import fusion, keyword, semantic, substring
+from sim_atlas.search.embedding import EmbeddingConfig, create_embedding
+from sim_atlas.search.queries import (
     Filter,
     FilterOptions,
-    NodeMetadata,
     ScoredSearchItem,
     ScoredSearchResponse,
     SearchResults,
     Suggestion,
 )
-from sim_atlas.node_text import short_description
-from sim_atlas.search import fusion, keyword, semantic, substring
 from sim_atlas.storage.storage_interface import (
     ExecutionResultAlreadyExistsError,
     ExecutionResultDuplicateError,
@@ -35,7 +35,6 @@ from sim_atlas.storage.storage_interface import (
     StorageInterface,
 )
 from sim_atlas.storage.workflow_graph import WorkflowGraph, strip_derived
-from sim_atlas.type_utils import collect_datatypes, datatype_matches
 
 logger = logging.getLogger(__name__)
 

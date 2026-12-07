@@ -6,6 +6,7 @@ extra (`sim-atlas[fastembed]`, `[openai]`, `[voyageai]`) imported lazily on
 first use.
 """
 
+import logging
 import os
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
@@ -13,9 +14,10 @@ from functools import lru_cache
 from typing import Literal
 
 import numpy as np
-from tqdm import tqdm
 
 from sim_atlas.exceptions import AINotConfiguredError
+
+logger = logging.getLogger(__name__)
 
 type Provider = Literal["fastembed", "openai", "voyageai"]
 type Embedder = Callable[[list[str], str], Awaitable[np.ndarray]]
@@ -87,7 +89,8 @@ def _missing_extra(provider: Provider) -> AINotConfiguredError:
 
 
 def _batches(documents: list[str], size: int) -> Iterator[list[str]]:
-    for i in tqdm(range(0, len(documents), size), desc="Creating embeddings"):
+    for i in range(0, len(documents), size):
+        logger.info("Creating embeddings: %d/%d documents", i, len(documents))
         yield documents[i : i + size]
 
 

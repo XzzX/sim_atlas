@@ -97,14 +97,13 @@ sequenceDiagram
     participant B as Backend (FastAPI)
     participant S as FileSystemStorage
 
-    R->>T: upload(obj) / upload_modules(modules)
-    T->>T: inspect obj → parser builds a NodeRequest<br/>(function or workflow), computes<br/>hash = SHA-256(source_code)
-    T->>B: GET /api/v1/nodes/{hash}
-    alt node already exists
-        B-->>T: 200 OK (existing node)
-        Note over T: most parsers stop here,<br/>skipping LLM + upload
-    else not found
-        B-->>T: 404 Not Found
+    R->>T: upload_modules(modules, parsers=[...])
+    T->>T: first parser in list order identifies each object:<br/>id = SHA-256(source_code) + child objects
+    T->>B: POST /api/v1/nodes/exists (one batch per level)
+    B-->>T: the ids already stored
+    Note over T: a stored node and its whole subtree<br/>are skipped: no LLM, no upload
+    loop each missing node, children first
+        T->>T: parser describes it as a NodeRequest
         opt llm_docstrings != no
             T->>L: generate/refine docstring from source (+ dataflow graph for workflows)
             L-->>T: docstring
@@ -126,6 +125,10 @@ sequenceDiagram
         end
     end
 ```
+
+Parsers are pure (`identify`/`describe`); the toolkit's pipeline does all store I/O
+([ADR-0025](adr/0025-two-phase-parser-pipeline.md)). The parsers and their order are given
+explicitly ([ADR-0026](adr/0026-explicit-parser-list-and-entry-points.md)).
 
 ### Search Flow
 

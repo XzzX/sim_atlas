@@ -17,8 +17,6 @@ from sim_atlas_models import (  # noqa: E402
     WfOutputNode,
 )
 
-from sim_atlas_toolkit.context import ParseContext  # noqa: E402
-
 # Testing the internal graph-rendering helper directly, not just its public
 # wrapper, to pin down the rendered text without invoking the LLM client.
 from sim_atlas_toolkit.parsers.ai_enrichment import (  # noqa: E402
@@ -29,8 +27,6 @@ from sim_atlas_toolkit.parsers.ai_enrichment import (  # noqa: E402
 )
 from sim_atlas_toolkit.plugin import ResolvedChild  # noqa: E402
 from sim_atlas_toolkit.settings import ToolkitSettings  # noqa: E402
-
-from .mock_api import MockNodeStore  # noqa: E402
 
 GENERATED = "Compute a sum."
 
@@ -59,10 +55,6 @@ def _settings(
         llm_key="k",
         llm_model="m",
     )
-
-
-def _ctx(settings: ToolkitSettings | None = None) -> ParseContext:
-    return ParseContext(settings or ToolkitSettings(), MockNodeStore())
 
 
 def test_plain_text_passthrough() -> None:
@@ -125,9 +117,10 @@ def _function_node(name: str, brief_description: str) -> NodeResponse:
     )
 
 
-async def test_render_wf_graph_fetches_node_info() -> None:
-    store = MockNodeStore()
-    store.preexisting(_function_node("pkg.mod.relax", "Relax a structure."))
+def test_render_wf_graph_describes_children() -> None:
+    child = ResolvedChild.from_response(
+        _function_node("pkg.mod.relax", "Relax a structure.")
+    )
 
     wf_definition = WfDefinition(
         nodes=[
@@ -148,7 +141,7 @@ async def test_render_wf_graph_fetches_node_info() -> None:
         ],
     )
 
-    graph = await _render_wf_graph(store, wf_definition)
+    graph = _render_wf_graph(wf_definition, {"atlas-1": child})
 
     assert "pkg.mod.relax" in graph
     assert "Relax a structure." in graph
@@ -156,9 +149,7 @@ async def test_render_wf_graph_fetches_node_info() -> None:
     assert "relax.relaxed -> relaxed" in graph
 
 
-async def test_render_wf_graph_degrades_on_missing_node() -> None:
-    store = MockNodeStore()
-
+def test_render_wf_graph_degrades_on_unresolved_child() -> None:
     wf_definition = WfDefinition(
         nodes=[
             WfFunctionNode(
@@ -171,13 +162,13 @@ async def test_render_wf_graph_degrades_on_missing_node() -> None:
         edges=[],
     )
 
-    graph = await _render_wf_graph(store, wf_definition)
+    graph = _render_wf_graph(wf_definition, {})
 
     assert "missing" in graph
     assert "no description available" in graph
 
 
-async def test_render_wf_graph_no_atlas_id() -> None:
+def test_render_wf_graph_no_atlas_id() -> None:
     wf_definition = WfDefinition(
         nodes=[
             WfFunctionNode(
@@ -190,14 +181,14 @@ async def test_render_wf_graph_no_atlas_id() -> None:
         edges=[],
     )
 
-    graph = await _render_wf_graph(MockNodeStore(), wf_definition)
+    graph = _render_wf_graph(wf_definition, {})
 
     assert "local" in graph
     assert "no description available" in graph
     assert "Constants:" not in graph
 
 
-async def test_render_wf_graph_shows_constant_values() -> None:
+def test_render_wf_graph_shows_constant_values() -> None:
     wf_definition = WfDefinition(
         nodes=[
             WfConstantNode(
@@ -212,7 +203,7 @@ async def test_render_wf_graph_shows_constant_values() -> None:
         edges=[],
     )
 
-    graph = await _render_wf_graph(MockNodeStore(), wf_definition)
+    graph = _render_wf_graph(wf_definition, {})
 
     assert 'Constants:\n- constant_0 = "x"\n- constant_1 = [1, 2.5]\n' in graph
 
@@ -222,7 +213,7 @@ async def test_generate_docstring_disabled_returns_existing(
 ) -> None:
     _install_fake_openai(monkeypatch, GENERATED)
 
-    result = await generate_docstring(_ctx(), "def f(): ...", "existing")
+    result = await generate_docstring(ToolkitSettings(), "def f(): ...", "existing")
 
     assert result == "existing"
 
@@ -232,7 +223,7 @@ async def test_generate_docstring_no_source_code_returns_existing(
 ) -> None:
     _install_fake_openai(monkeypatch, GENERATED)
 
-    result = await generate_docstring(_ctx(_settings()), "", "existing")
+    result = await generate_docstring(_settings(), "", "existing")
 
     assert result == "existing"
 
@@ -242,7 +233,7 @@ async def test_generate_docstring_generates_when_missing(
 ) -> None:
     _install_fake_openai(monkeypatch, GENERATED)
 
-    result = await generate_docstring(_ctx(_settings()), "def f(): ...", "")
+    result = await generate_docstring(_settings(), "def f(): ...", "")
 
     assert result == GENERATED
 
@@ -252,7 +243,7 @@ async def test_generate_docstring_existing_not_overwritten(
 ) -> None:
     _install_fake_openai(monkeypatch, GENERATED)
 
-    result = await generate_docstring(_ctx(_settings()), "def f(): ...", "existing")
+    result = await generate_docstring(_settings(), "def f(): ...", "existing")
 
     assert result == "existing"
 
@@ -263,7 +254,7 @@ async def test_generate_docstring_overwrite_regenerates(
     _install_fake_openai(monkeypatch, GENERATED)
 
     result = await generate_docstring(
-        _ctx(_settings(llm_docstrings="overwrite")), "def f(): ...", "existing"
+        _settings(llm_docstrings="overwrite"), "def f(): ...", "existing"
     )
 
     assert result == GENERATED
@@ -274,7 +265,7 @@ async def test_generate_docstring_empty_completion_falls_back(
 ) -> None:
     _install_fake_openai(monkeypatch, None)
 
-    result = await generate_docstring(_ctx(_settings()), "def f(): ...", "existing")
+    result = await generate_docstring(_settings(), "def f(): ...", "existing")
 
     assert result == "existing"
 
@@ -288,7 +279,7 @@ async def test_generate_docstring_llm_failure_falls_back(
 
     monkeypatch.setattr(openai, "AsyncOpenAI", _BoomAsyncOpenAI)
 
-    result = await generate_docstring(_ctx(_settings()), "def f(): ...", "existing")
+    result = await generate_docstring(_settings(), "def f(): ...", "existing")
 
     assert result == "existing"
 
@@ -300,7 +291,7 @@ async def test_generate_workflow_docstring_disabled_returns_existing(
     wf_definition = WfDefinition(nodes=[], edges=[])
 
     result = await generate_workflow_docstring(
-        _ctx(), "wf", "def wf(): ...", "existing", wf_definition
+        ToolkitSettings(), "wf", "def wf(): ...", "existing", wf_definition, {}
     )
 
     assert result == "existing"
@@ -313,7 +304,7 @@ async def test_generate_workflow_docstring_generates_when_missing(
     wf_definition = WfDefinition(nodes=[], edges=[])
 
     result = await generate_workflow_docstring(
-        _ctx(_settings()), "wf", "def wf(): ...", "", wf_definition
+        _settings(), "wf", "def wf(): ...", "", wf_definition, {}
     )
 
     assert result == GENERATED
@@ -326,7 +317,7 @@ async def test_generate_workflow_docstring_existing_not_overwritten(
     wf_definition = WfDefinition(nodes=[], edges=[])
 
     result = await generate_workflow_docstring(
-        _ctx(_settings()), "wf", "def wf(): ...", "existing", wf_definition
+        _settings(), "wf", "def wf(): ...", "existing", wf_definition, {}
     )
 
     assert result == "existing"
@@ -339,11 +330,12 @@ async def test_generate_workflow_docstring_overwrite_regenerates(
     wf_definition = WfDefinition(nodes=[], edges=[])
 
     result = await generate_workflow_docstring(
-        _ctx(_settings(llm_docstrings="overwrite")),
+        _settings(llm_docstrings="overwrite"),
         "wf",
         "def wf(): ...",
         "existing",
         wf_definition,
+        {},
     )
 
     assert result == GENERATED
@@ -360,7 +352,7 @@ async def test_generate_workflow_docstring_llm_failure_falls_back(
     wf_definition = WfDefinition(nodes=[], edges=[])
 
     result = await generate_workflow_docstring(
-        _ctx(_settings()), "wf", "def wf(): ...", "existing", wf_definition
+        _settings(), "wf", "def wf(): ...", "existing", wf_definition, {}
     )
 
     assert result == "existing"
@@ -369,7 +361,7 @@ async def test_generate_workflow_docstring_llm_failure_falls_back(
 async def test_generate_workflow_docstring_describes_given_children(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With ``children`` given, the graph is rendered from them, not the store."""
+    """The graph describes each function node from its resolved child."""
     prompts: list[str] = []
 
     class _FakeCompletions:
@@ -401,7 +393,7 @@ async def test_generate_workflow_docstring_describes_given_children(
     )
 
     result = await generate_workflow_docstring(
-        _ctx(_settings()),  # an empty store: nothing to fetch there
+        _settings(),
         "wf",
         "def wf(): ...",
         "",

@@ -12,9 +12,8 @@ from sim_atlas_models import (
     WfOutputNode,
 )
 
-from sim_atlas_toolkit.context import ParseContext
-from sim_atlas_toolkit.node_store import NodeStore
 from sim_atlas_toolkit.plugin import ResolvedChild
+from sim_atlas_toolkit.settings import ToolkitSettings
 
 logger = logging.getLogger(__name__)
 
@@ -58,13 +57,13 @@ def clean_response(content: str) -> str:
 
 
 async def generate_docstring(
-    ctx: ParseContext, source_code: str, docstring: str
+    settings: ToolkitSettings, source_code: str, docstring: str
 ) -> str:
     """Generate a docstring for the given source code using an LLM, if enabled.
 
     Args:
-        ctx: Parse context; ``ctx.settings`` gates whether generation runs
-            (``llm_docstrings``) and provides the LLM client config.
+        settings: Gates whether generation runs (``llm_docstrings``) and
+            provides the LLM client config.
         source_code: The source code to generate a docstring for.
         docstring: The existing docstring, if any.
 
@@ -73,7 +72,6 @@ async def generate_docstring(
         disabled, unnecessary (a docstring already exists and
         ``llm_docstrings`` is not ``overwrite``), or the LLM call fails.
     """
-    settings = ctx.settings
     should_generate = bool(source_code) and (
         settings.llm_docstrings == "overwrite"
         or (settings.llm_docstrings == "missing" and not docstring)
@@ -165,34 +163,18 @@ def _format_boundary_node(ann: Annotation) -> str:
     return f"- {ann.label}"
 
 
-async def _render_function_node(
-    store: NodeStore,
-    node: WfFunctionNode,
-    children_by_id: Mapping[str, ResolvedChild] | None,
+def _render_function_node(
+    node: WfFunctionNode, children_by_id: Mapping[str, ResolvedChild]
 ) -> str:
     brief = None
     display_name = node.node_id
-    if node.atlas_id is not None:
-        try:
-            catalog_node = (
-                children_by_id.get(node.atlas_id)
-                if children_by_id is not None
-                else await store.read_node(node.atlas_id)
-            )
-            if catalog_node is not None:
-                display_name = catalog_node.name
-                brief = catalog_node.brief_description or next(
-                    (
-                        p
-                        for p in (catalog_node.docstring or "").split("\n\n")
-                        if p.strip()
-                    ),
-                    None,
-                )
-        except Exception:
-            logger.exception(
-                "Failed to fetch node info for %s (%s)", node.node_id, node.atlas_id
-            )
+    child = None if node.atlas_id is None else children_by_id.get(node.atlas_id)
+    if child is not None:
+        display_name = child.name
+        brief = child.brief_description or next(
+            (p for p in (child.docstring or "").split("\n\n") if p.strip()),
+            None,
+        )
 
     header = (
         f"- {node.node_id} [{display_name}]: {brief or '(no description available)'}"
@@ -202,17 +184,14 @@ async def _render_function_node(
     return f"{header}\n  inputs: {input_labels}\n  outputs: {output_labels}"
 
 
-async def _render_wf_graph(
-    store: NodeStore,
-    wf_definition: WfDefinition,
-    children_by_id: Mapping[str, ResolvedChild] | None = None,
+def _render_wf_graph(
+    wf_definition: WfDefinition, children_by_id: Mapping[str, ResolvedChild]
 ) -> str:
     """Render a workflow's dataflow graph as text for the LLM prompt.
 
     Constant nodes, if any, are shown with their JSON value. Function nodes are
-    enriched with their name and description, looked up
-    by ``atlas_id`` in *children_by_id* when given, else fetched via
-    ``store.read_node``. Nodes that cannot be resolved are rendered with just
+    enriched with their name and description, looked up by ``atlas_id`` in
+    *children_by_id*. Nodes that cannot be resolved are rendered with just
     their id and I/O labels.
     """
     input_nodes = [n for n in wf_definition.nodes if isinstance(n, WfInputNode)]
@@ -235,7 +214,7 @@ async def _render_wf_graph(
     lines.append("")
     lines.append("Function nodes:")
     for node in function_nodes:
-        lines.append(await _render_function_node(store, node, children_by_id))
+        lines.append(_render_function_node(node, children_by_id))
 
     lines.append("")
     lines.append("Outputs:")
@@ -254,34 +233,31 @@ async def _render_wf_graph(
 
 
 async def generate_workflow_docstring(  # noqa: PLR0913
-    ctx: ParseContext,
+    settings: ToolkitSettings,
     name: str,
     source_code: str,
     docstring: str,
     wf_definition: WfDefinition,
-    children_by_id: Mapping[str, ResolvedChild] | None = None,
+    children_by_id: Mapping[str, ResolvedChild],
 ) -> str:
     """Generate a docstring for a workflow from its source and dataflow graph, if enabled.
 
     Args:
-        ctx: Parse context; ``ctx.settings`` gates whether generation runs
-            (``llm_docstrings``) and provides the LLM client config, while
-            ``ctx.store`` is used to fetch per-node descriptions unless
-            *children_by_id* is given.
+        settings: Gates whether generation runs (``llm_docstrings``) and
+            provides the LLM client config.
         name: The workflow's name.
         source_code: The workflow's rendered Python source code.
         docstring: The workflow's existing docstring, if any.
         wf_definition: The parsed dataflow graph, used to describe the
             workflow's constituent nodes and how data flows between them.
-        children_by_id: The workflow's resolved function nodes by id. When given,
-            node descriptions come from here and the store is not read.
+        children_by_id: The workflow's resolved function nodes by id; their
+            descriptions explain the workflow's steps.
 
     Returns:
         The generated docstring, or ``docstring`` unchanged if generation is
         disabled, unnecessary (a docstring already exists and
         ``llm_docstrings`` is not ``overwrite``), or the LLM call fails.
     """
-    settings = ctx.settings
     should_generate = settings.llm_docstrings == "overwrite" or (
         settings.llm_docstrings == "missing" and not docstring
     )
@@ -292,7 +268,7 @@ async def generate_workflow_docstring(  # noqa: PLR0913
         from openai import AsyncOpenAI  # noqa: PLC0415
 
         client = AsyncOpenAI(api_key=settings.llm_key, base_url=settings.llm_url)
-        graph = await _render_wf_graph(ctx.store, wf_definition, children_by_id)
+        graph = _render_wf_graph(wf_definition, children_by_id)
 
         prompt = f"""
 You are a technical writer generating Python docstrings. You will receive a

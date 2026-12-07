@@ -34,11 +34,16 @@ dependencies = [
     "pydantic>=2.12.0; python_version >= '3.14'",
     "pydantic-settings>=2.8.0",
     "sim-atlas-models==0.0.19",
-    "tqdm>=4.62.0",
 ]
 
 [project.scripts]
 sim-atlas-upload = "sim_atlas_toolkit.cli:main"
+
+# Parser lookup by name (ADR-0026); the name must equal the parser's `name`.
+[project.entry-points."sim_atlas_toolkit.parsers"]
+flowrep = "sim_atlas_toolkit.parsers.flowrep_parser:FlowrepParser"
+python_function = "sim_atlas_toolkit.parsers.python_function:PythonFunctionParser"
+python_workflow_definition = "sim_atlas_toolkit.parsers.python_workflow_definition:PythonWorkflowDefinitionParser"
 
 [project.optional-dependencies]
 ai = [

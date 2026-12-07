@@ -87,10 +87,6 @@ class NodeStore(ABC):
             The store could not be reached or rejected the request.
         """
 
-    async def create_nodes(self, nodes: list[NodeRequest]) -> list[NodeResult]:
-        """Store *nodes* in order. Sequential fan-out over ``create_node``."""
-        return [await self.create_node(node) for node in nodes]
-
     @abstractmethod
     async def read_node(self, node_id: str) -> NodeResponse | None:
         """Return the stored node for *node_id*, or ``None`` if not stored.

@@ -1,9 +1,10 @@
+"""What ``FlowrepParser`` stores for each kind of flowrep object."""
+
 import dataclasses
 import json
 from typing import Any, cast
 
 import flowrep as fr
-import pytest
 from flowrep.api.schemas import WorkflowRecipe
 from flowrep.retrospective.datastructures import DagData
 from sim_atlas_models import (
@@ -18,8 +19,11 @@ from sim_atlas_models import (
 
 from sim_atlas_toolkit.context import ParseContext
 from sim_atlas_toolkit.node_store import NodeResult, NodeStatus
-from sim_atlas_toolkit.parsers import flowrep_parser
-from sim_atlas_toolkit.parsers.flowrep_parser import flowrep_to_wf_definition, parse
+from sim_atlas_toolkit.parsers.flowrep_parser import (
+    FlowrepParser,
+    flowrep_to_wf_definition,
+)
+from sim_atlas_toolkit.pipeline import GroupResult, run_pipeline
 from sim_atlas_toolkit.settings import ToolkitSettings
 
 from .mock_api import MockNodeStore
@@ -152,10 +156,27 @@ def unsupported_varargs(*args: float) -> float:
     return sum(args)
 
 
+async def _upload(store: MockNodeStore, obj: Any) -> GroupResult:
+    result = await run_pipeline(
+        {"mod": [obj]},
+        [FlowrepParser()],
+        ParseContext(ToolkitSettings(embed=False), store),
+    )
+    return result["mod"]
+
+
+def _run(recipe_owner: Any, **inputs: float) -> DagData:
+    # flowrep.tools is untyped, and the flowrep decorators attach
+    # ``flowrep_recipe`` at runtime, which pyright cannot see.
+    run = fr.tools.run_recipe(recipe_owner.flowrep_recipe, **inputs)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    assert isinstance(run, DagData)
+    return run
+
+
 async def test_flowrep_atomic() -> None:
     store = MockNodeStore()
-    results = await parse(ParseContext(ToolkitSettings(), store), kinetic_energy)
-    assert len(results) == 1
+    result = await _upload(store, kinetic_energy)
+    assert result == GroupResult(created=1, existing=0, errors=0, unparsed=0)
     assert len(store.uploaded) == 1
     metadata = store.uploaded[-1]
     assert metadata.artifact_type == ArtifactType.FUNCTION
@@ -182,8 +203,8 @@ async def test_flowrep_atomic() -> None:
 
 async def test_flowrep_workflow() -> None:
     store = MockNodeStore()
-    results = await parse(ParseContext(ToolkitSettings(), store), linear)
-    assert len(results) == 1
+    result = await _upload(store, linear)
+    assert result.created == 3  # noqa: PLR2004  (mul, add, linear)
     assert len(store.uploaded) == 3  # noqa: PLR2004
     metadata = store.uploaded[-1]
     assert metadata.artifact_type == ArtifactType.WORKFLOW
@@ -203,21 +224,15 @@ async def test_flowrep_workflow() -> None:
 
 
 async def test_flowrep_execution_result() -> None:
-    """Parsing a run returns the workflow node; the execution result is a
-    side effect linked to it via ``artifact_id``."""
+    """A run stores no node of its own; its execution result is linked to
+    the workflow node via ``artifact_id``."""
     store = MockNodeStore()
-    dag = fr.tools.run_recipe(  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-        linear.flowrep_recipe,  # pyright: ignore[reportFunctionMemberAccess]
-        x=2.0,
-        slope=3.0,
-        intercept=1.0,
-    )
-    results = await parse(ParseContext(ToolkitSettings(), store), dag)
-    assert len(results) == 1
-    assert results[0].node.artifact_type == ArtifactType.WORKFLOW
+    await _upload(store, _run(linear, x=2.0, slope=3.0, intercept=1.0))
+    workflow = store.uploaded[-1]
+    assert workflow.artifact_type == ArtifactType.WORKFLOW
     assert len(store.uploaded_execution_results) == 1
     execution_result = store.uploaded_execution_results[-1]
-    assert execution_result.artifact_id == results[0].node.id
+    assert execution_result.artifact_id == workflow.id
     inputs = {io.label: io.value for io in execution_result.inputs}
     assert inputs == {"x": 2.0, "slope": 3.0, "intercept": 1.0}
     assert json.loads(execution_result.outputs) == {"result": 7.0}
@@ -297,8 +312,7 @@ def test_flowrep_to_wf_definition_nested_workflow() -> None:
 
 async def test_flowrep_atomic_no_docstring() -> None:
     store = MockNodeStore()
-    results = await parse(ParseContext(ToolkitSettings(), store), bare)
-    assert len(results) == 1
+    await _upload(store, bare)
     metadata = store.uploaded[-1]
     assert metadata.docstring == ""
     assert metadata.brief_description is None
@@ -308,8 +322,7 @@ async def test_flowrep_atomic_no_docstring() -> None:
 
 async def test_flowrep_atomic_docstring_mismatch() -> None:
     store = MockNodeStore()
-    results = await parse(ParseContext(ToolkitSettings(), store), documented_mismatch)
-    assert len(results) == 1
+    await _upload(store, documented_mismatch)
     metadata = store.uploaded[-1]
     assert metadata.inputs[0].description == "First value."
     assert metadata.inputs[1].description is None
@@ -319,48 +332,41 @@ async def test_flowrep_atomic_docstring_mismatch() -> None:
 
 async def test_flowrep_atomic_skips_upload_when_already_exists() -> None:
     store = MockNodeStore()
-    ctx = ParseContext(ToolkitSettings(), store)
-    await parse(ctx, kinetic_energy)  # first pass populates the store
+    await _upload(store, kinetic_energy)  # first pass populates the store
     store.uploaded.clear()
 
-    results = await parse(ctx, kinetic_energy)
+    result = await _upload(store, kinetic_energy)
 
-    assert len(results) == 1
-    assert results[0].status is NodeStatus.EXISTS
+    assert result == GroupResult(created=0, existing=1, errors=0, unparsed=0)
     assert store.uploaded == []
 
 
 async def test_flowrep_workflow_skips_upload_when_already_exists() -> None:
     store = MockNodeStore()
-    ctx = ParseContext(ToolkitSettings(), store)
-    await parse(ctx, linear)  # first pass populates the store
+    await _upload(store, linear)  # first pass populates the store
     store.uploaded.clear()
 
-    results = await parse(ctx, linear)
+    result = await _upload(store, linear)
 
-    assert len(results) == 1
-    assert results[0].status is NodeStatus.EXISTS
+    assert result == GroupResult(created=0, existing=1, errors=0, unparsed=0)
     assert store.uploaded == []
 
 
 async def test_flowrep_workflow_reuses_function_twice() -> None:
     store = MockNodeStore()
-    results = await parse(ParseContext(ToolkitSettings(), store), reused_twice)
-    assert len(results) == 1
+    await _upload(store, reused_twice)
     metadata = store.uploaded[-1]
     assert metadata.artifact_type == ArtifactType.WORKFLOW
     assert [ref.label for ref in metadata.uses] == ["mul_0", "mul_1"]
     assert metadata.uses[0].id == metadata.uses[1].id
-    # `mul` is only actually created once: the second occurrence's read_node
-    # dedup check finds it by hash, so only `mul` and `reused_twice` itself
-    # reach `create_node`.
+    # `mul` is identified once for both labels, so only `mul` and
+    # `reused_twice` itself reach `create_node`.
     assert len(store.uploaded) == 2  # noqa: PLR2004
 
 
 async def test_flowrep_workflow_output_arity_mismatch() -> None:
     store = MockNodeStore()
-    results = await parse(ParseContext(ToolkitSettings(), store), multi_out)
-    assert len(results) == 1
+    await _upload(store, multi_out)
     metadata = store.uploaded[-1]
     assert metadata.artifact_type == ArtifactType.WORKFLOW
     assert [a.label for a in metadata.outputs] == ["a", "b"]
@@ -369,8 +375,7 @@ async def test_flowrep_workflow_output_arity_mismatch() -> None:
 
 async def test_flowrep_workflow_nested_workflow() -> None:
     store = MockNodeStore()
-    results = await parse(ParseContext(ToolkitSettings(), store), outer)
-    assert len(results) == 1
+    await _upload(store, outer)
     assert len(store.uploaded) == 4  # noqa: PLR2004  (mul, add, linear, outer)
     metadata = store.uploaded[-1]
     assert metadata.artifact_type == ArtifactType.WORKFLOW
@@ -383,93 +388,43 @@ async def test_flowrep_workflow_nested_workflow() -> None:
 
 
 async def test_flowrep_execution_result_no_reference() -> None:
+    """A run whose recipe names no workflow stores nothing."""
     store = MockNodeStore()
-    dag = cast(
-        DagData,
-        fr.tools.run_recipe(  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-            linear.flowrep_recipe,  # pyright: ignore[reportFunctionMemberAccess]
-            x=2.0,
-            slope=3.0,
-            intercept=1.0,
-        ),
-    )
+    dag = _run(linear, x=2.0, slope=3.0, intercept=1.0)
     recipe = cast(WorkflowRecipe, cast(Any, dag).recipe)
     dag = dataclasses.replace(dag, recipe=recipe.model_copy(update={"reference": None}))
-    results = await parse(ParseContext(ToolkitSettings(), store), dag)
-    assert results == []
-
-
-def _no_import(module: str, qualname: str | None) -> Any | None:
-    return None
-
-
-async def test_flowrep_execution_result_unresolvable_reference(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    store = MockNodeStore()
-    monkeypatch.setattr(flowrep_parser, "try_import", _no_import)
-    dag = fr.tools.run_recipe(  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-        linear.flowrep_recipe,  # pyright: ignore[reportFunctionMemberAccess]
-        x=2.0,
-        slope=3.0,
-        intercept=1.0,
-    )
-    results = await parse(ParseContext(ToolkitSettings(), store), dag)
-    assert results == []
-
-
-async def test_flowrep_execution_result_workflow_upload_fails(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    store = MockNodeStore()
-
-    async def fake_upload(ctx: ParseContext, obj: object) -> list[NodeResult]:
-        return []
-
-    monkeypatch.setattr(flowrep_parser, "upload", fake_upload)
-    dag = fr.tools.run_recipe(  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-        linear.flowrep_recipe,  # pyright: ignore[reportFunctionMemberAccess]
-        x=2.0,
-        slope=3.0,
-        intercept=1.0,
-    )
-    results = await parse(ParseContext(ToolkitSettings(), store), dag)
-    assert results == []
+    result = await _upload(store, dag)
+    assert result == GroupResult(created=0, existing=0, errors=0, unparsed=0)
+    assert store.uploaded == []
+    assert store.uploaded_execution_results == []
 
 
 async def test_flowrep_execution_result_preserves_non_primitive_outputs() -> None:
     store = MockNodeStore()
-    dag = fr.tools.run_recipe(  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-        mixed_outputs.flowrep_recipe,  # pyright: ignore[reportFunctionMemberAccess]
-        x=2.0,
-    )
-    results = await parse(ParseContext(ToolkitSettings(), store), dag)
-    assert len(results) == 1
+    await _upload(store, _run(mixed_outputs, x=2.0))
     outputs = json.loads(store.uploaded_execution_results[-1].outputs)
     assert outputs == {"a": None, "b": [2.0, 2.0]}
 
 
-async def test_parse_returns_empty_for_unsupported_object() -> None:
-    store = MockNodeStore()
-
+async def test_unsupported_object_is_unparsed() -> None:
     class NotAFlowrepObject:
         pass
 
-    results = await parse(ParseContext(ToolkitSettings(), store), NotAFlowrepObject())
-    assert results == []
-
-
-async def test_parse_falls_back_to_auto_parse_for_undecorated_function() -> None:
     store = MockNodeStore()
-    results = await parse(ParseContext(ToolkitSettings(), store), undecorated_add)
-    assert len(results) == 1
+    result = await _upload(store, NotAFlowrepObject())
+    assert result == GroupResult(created=0, existing=0, errors=0, unparsed=1)
+
+
+async def test_undecorated_function_is_parsed_through_parse_atomic() -> None:
+    store = MockNodeStore()
+    await _upload(store, undecorated_add)
     assert store.uploaded[-1].name.endswith("undecorated_add")
 
 
-async def test_parse_swallows_auto_parse_failure() -> None:
+async def test_function_parse_atomic_rejects_is_unparsed() -> None:
     store = MockNodeStore()
-    results = await parse(ParseContext(ToolkitSettings(), store), unsupported_varargs)
-    assert results == []
+    result = await _upload(store, unsupported_varargs)
+    assert result == GroupResult(created=0, existing=0, errors=0, unparsed=1)
 
 
 class _ConflictingStore(MockNodeStore):
@@ -479,7 +434,16 @@ class _ConflictingStore(MockNodeStore):
         self.uploaded.append(node)
         return NodeResult(
             status=NodeStatus.EXISTS,
-            node=NodeResponse.model_construct(id="existing-id"),
+            node=NodeResponse.model_construct(
+                id="existing-id",
+                artifact_type=node.artifact_type,
+                name=node.name,
+                docstring=node.docstring,
+                brief_description=node.brief_description,
+                description=node.description,
+                inputs=[],
+                outputs=[],
+            ),
         )
 
 
@@ -488,10 +452,9 @@ async def test_conflict_on_create_still_yields_uses_ids() -> None:
     yields that node's id for the parent workflow's `uses` references."""
     store = _ConflictingStore()
 
-    results = await parse(ParseContext(ToolkitSettings(), store), linear)
+    result = await _upload(store, linear)
 
-    assert len(results) == 1
-    assert results[0].status is NodeStatus.EXISTS
+    assert result == GroupResult(created=0, existing=3, errors=0, unparsed=0)
     metadata = store.uploaded[-1]
     assert metadata.artifact_type == ArtifactType.WORKFLOW
     assert all(ref.id == "existing-id" for ref in metadata.uses)

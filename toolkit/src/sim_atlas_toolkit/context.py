@@ -6,7 +6,9 @@ from sim_atlas_toolkit.settings import ToolkitSettings
 
 @dataclass(frozen=True, slots=True)
 class ParseContext:
-    """Collaborators every parser needs: configuration plus the node store."""
+    """What the pipeline works with: configuration plus the node store.
+
+    Parsers never receive it; they stay pure (ADR-0025)."""
 
     settings: ToolkitSettings
     store: NodeStore

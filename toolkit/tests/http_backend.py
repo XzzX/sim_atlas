@@ -28,6 +28,11 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path.endswith("/nodes/exists"):
+            ids = json.loads(body)["ids"]
+            existing = [i for i in dict.fromkeys(ids) if i in self.nodes]
+            self._send(HTTPStatus.OK, {"existing": existing})
+            return
         if not self.path.endswith("/nodes"):
             self._send(HTTPStatus.SERVICE_UNAVAILABLE)
             return
@@ -62,8 +67,9 @@ class _Handler(BaseHTTPRequestHandler):
 def http_backend() -> Generator[str]:
     """Serve an in-memory backend on localhost and yield its API URL.
 
-    Supports ``GET /nodes/{id}`` and ``POST /nodes`` (201, or 409 for a known
-    id); any other POST answers 503, i.e. embedding is not configured.
+    Supports ``GET /nodes/{id}``, ``POST /nodes/exists`` and ``POST /nodes``
+    (201, or 409 for a known id); any other POST answers 503, i.e. embedding
+    is not configured.
     """
     handler = type("Handler", (_Handler,), {"nodes": {}})
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)

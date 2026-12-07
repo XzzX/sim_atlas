@@ -56,6 +56,7 @@ dev = [
     "coverage>=7.13.5",
     "fastapi-cli>=0.0.32",
     "httpx>=0.28.1",
+    "import-linter>=2.17",
     "pyright>=1.1.407",
     "pytest>=9.0.2",
     "ruff>=0.14.6",
@@ -71,6 +72,47 @@ sim-atlas = "sim_atlas.cli:backend"
 
 [tool.fastapi]
 entrypoint = "sim_atlas.main:app"
+
+[tool.importlinter]
+root_package = "sim_atlas"
+include_external_packages = true
+
+# Each layer may import only the layers below it (ADR-0028). `|` separates
+# siblings that must not import each other, `:` siblings that may.
+[[tool.importlinter.contracts]]
+name = "Backend layers"
+type = "layers"
+layers = [
+    "sim_atlas.cli",
+    "sim_atlas.main",
+    "sim_atlas.api | sim_atlas.mcp_server",
+    "sim_atlas.security : sim_atlas.dependencies : sim_atlas.static_files : sim_atlas.settings",
+    "sim_atlas.storage",
+    "sim_atlas.search : sim_atlas.embedding",
+    "sim_atlas.models : sim_atlas.type_utils : sim_atlas.node_text : sim_atlas.exceptions",
+]
+
+# Storage, search and the domain modules stay usable without the server stack.
+[[tool.importlinter.contracts]]
+name = "Library modules do not import the server stack"
+type = "forbidden"
+source_modules = [
+    "sim_atlas.storage",
+    "sim_atlas.search",
+    "sim_atlas.embedding",
+    "sim_atlas.models",
+    "sim_atlas.type_utils",
+    "sim_atlas.node_text",
+    "sim_atlas.exceptions",
+]
+forbidden_modules = [
+    "fastapi",
+    "starlette",
+    "fastmcp",
+    "uvicorn",
+    "jwt",
+    "pydantic_settings",
+]
 
 [tool.ruff.lint]
 select = [

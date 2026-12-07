@@ -4,11 +4,14 @@ test("frontend shows all uploaded functions", async ({ page }) => {
   await page.goto("/");
 
   // Wait for the search results to load — expects all uploaded nodes
-  await expect(page.getByText("5 results")).toBeVisible();
+  await expect(page.getByText("6 results")).toBeVisible();
 
   // Verify both uploaded functions appear in the results table
   await expect(page.getByTitle("dummy_module.functions.add")).toBeVisible();
   await expect(page.getByTitle("dummy_module.functions.mul")).toBeVisible();
+
+  // ...and the node of dummy_module's out-of-tree parser plugin
+  await expect(page.getByTitle("dummy_module.formulas.kinetic_energy")).toBeVisible();
 });
 
 test("frontend shows the 3 execution results for the linear workflow", async ({ page }) => {

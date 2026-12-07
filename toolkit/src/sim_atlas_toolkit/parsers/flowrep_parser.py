@@ -30,20 +30,18 @@ from sim_atlas_models import (
     WfOutputNode,
 )
 
-from sim_atlas_toolkit.parsers.metadata import (
-    content_hash,
-    parse_return_annotation,
-    parse_signature,
-    try_import,
-)
 from sim_atlas_toolkit.plugin import (
     Description,
     Enrichment,
     Identity,
     NodeDraft,
     ResolvedChild,
+    apply_provenance,
+    content_hash,
+    parse_return_annotation,
+    parse_signature,
+    try_import,
 )
-from sim_atlas_toolkit.provenance import apply_provenance
 
 logger = logging.getLogger(__name__)
 

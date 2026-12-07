@@ -5,6 +5,7 @@ tree never has to exist on disk, because every lookup is string math over
 ``conda-meta/*.json`` records.
 """
 
+import importlib.metadata
 import json
 import sys
 import types
@@ -23,6 +24,7 @@ from sim_atlas_toolkit import provenance
 from sim_atlas_toolkit.provenance import (
     _channel,  # pyright: ignore[reportPrivateUsage]
     _conda_index,  # pyright: ignore[reportPrivateUsage]
+    _dist_info,  # pyright: ignore[reportPrivateUsage]
     _dists_by_root,  # pyright: ignore[reportPrivateUsage]
     _env_prefix,  # pyright: ignore[reportPrivateUsage]
     _site_key,  # pyright: ignore[reportPrivateUsage]
@@ -36,7 +38,13 @@ SITE = "lib/python3.13/site-packages"
 @pytest.fixture(autouse=True)
 def clear_caches() -> Any:
     """``functools.cache`` would otherwise leak one test's fake env into the next."""
-    caches = (packages_for_module, _env_prefix, _conda_index, _dists_by_root)
+    caches = (
+        packages_for_module,
+        _env_prefix,
+        _conda_index,
+        _dists_by_root,
+        _dist_info,
+    )
     for fn in caches:
         fn.cache_clear()
     yield
@@ -287,6 +295,53 @@ def test_apply_provenance_populates_packages_and_distribution_metadata() -> None
     assert isinstance(metadata.packages, list)
     assert metadata.dependencies
     assert metadata.author_name != "unknown"
+
+
+def test_distribution_metadata_is_read_once_per_distribution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    modules = ("pydantic", "pydantic.fields", "pydantic.main")
+    for module in modules:
+        packages_for_module(module)  # resolve packages before counting reads
+
+    reads: list[str] = []
+    real = importlib.metadata.PathDistribution.read_text
+
+    def counting(self: importlib.metadata.PathDistribution, filename: str) -> Any:
+        if filename in ("METADATA", "PKG-INFO"):
+            reads.append(filename)
+        return real(self, filename)
+
+    monkeypatch.setattr(importlib.metadata.PathDistribution, "read_text", counting)
+
+    nodes = [
+        NodeRequest.model_construct(artifact_type=ArtifactType.FUNCTION)
+        for _ in modules
+    ]
+    for node, module in zip(nodes, modules, strict=True):
+        apply_provenance(node, module)
+
+    assert len(reads) == 1
+    assert nodes[0].dependencies
+    assert all(node.dependencies == nodes[0].dependencies for node in nodes)
+    # Each node gets its own list, so mutating one cannot leak into another.
+    assert nodes[0].dependencies is not nodes[1].dependencies
+
+
+def test_unreadable_distribution_metadata_is_cached_as_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    def missing(name: str) -> Any:
+        calls.append(name)
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(provenance.importlib.metadata, "distribution", missing)
+
+    assert _dist_info("ghost") == _dist_info("ghost")
+    assert _dist_info("ghost").author_name is None
+    assert calls == ["ghost"]
 
 
 def test_apply_provenance_is_a_no_op_for_stdlib_modules() -> None:

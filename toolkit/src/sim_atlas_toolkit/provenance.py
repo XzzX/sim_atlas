@@ -363,17 +363,38 @@ def _first_author(core: dict[str, Any]) -> tuple[str | None, str | None]:
     return name, email
 
 
-def _fill_from_distribution(metadata: NodeRequest, dist_name: str) -> None:
-    if requires := importlib.metadata.requires(dist_name):
-        metadata.dependencies = requires
+class _DistInfo(NamedTuple):
+    """The Core Metadata fields copied onto every node of one distribution."""
 
-    core: dict[str, Any] = importlib.metadata.metadata(dist_name).json
+    dependencies: tuple[str, ...] = ()
+    author_name: str | None = None
+    author_email: str | None = None
+    homepage_url: str | None = None
+    documentation_url: str | None = None
+    source_url: str | None = None
+
+
+@cache
+def _dist_info(dist_name: str) -> _DistInfo:
+    """Read ``dist_name``'s Core Metadata once per process.
+
+    Every node of a package shares its distribution, and parsing ``METADATA``
+    (often a long embedded README) costs milliseconds, so reading it per node
+    dominated parse time. A failure is cached as an empty record too.
+    """
+    try:
+        dist = importlib.metadata.distribution(dist_name)
+        meta = dist.metadata
+        # ``Distribution.requires`` would parse METADATA again; it is only
+        # needed for the ``requires.txt`` of legacy egg-info installs.
+        requires = meta.get_all("Requires-Dist") or dist.requires or []
+        core: dict[str, Any] = meta.json
+    except Exception:
+        logger.debug("distribution metadata failed for %s", dist_name, exc_info=True)
+        return _DistInfo()
 
     name, email = _first_author(core)
-    if name:
-        metadata.author_name = name
-    if email:
-        metadata.author_email = email
+    urls: dict[str, str] = {}
 
     raw_urls: Any = core.get("project_url") or []
     project_urls: list[Any] = (
@@ -385,16 +406,21 @@ def _fill_from_distribution(metadata: NodeRequest, dist_name: str) -> None:
         key, _, url = item.partition(",")
         match key.strip().lower():
             case "homepage":
-                metadata.homepage_url = url.strip()
+                urls["homepage_url"] = url.strip()
             case "documentation":
-                metadata.documentation_url = url.strip()
+                urls["documentation_url"] = url.strip()
             case key_lower if key_lower in _SOURCE_URL_KEYS:
-                metadata.source_url = url.strip()
+                urls["source_url"] = url.strip()
             case _:
                 pass
 
-    if not metadata.homepage_url and (home_page := core.get("home_page")):
-        metadata.homepage_url = home_page
+    home_page = core.get("home_page")
+    if not urls.get("homepage_url") and isinstance(home_page, str) and home_page:
+        urls["homepage_url"] = home_page
+
+    return _DistInfo(
+        dependencies=tuple(requires), author_name=name, author_email=email, **urls
+    )
 
 
 def apply_provenance(metadata: NodeRequest, module_name: str | None) -> None:
@@ -408,7 +434,16 @@ def apply_provenance(metadata: NodeRequest, module_name: str | None) -> None:
     dist_name = next((p.name for p in packages if p.ecosystem == "pypi"), None)
     if dist_name is None:
         return
-    try:
-        _fill_from_distribution(metadata, dist_name)
-    except Exception:
-        logger.debug("distribution metadata failed for %s", dist_name, exc_info=True)
+    info = _dist_info(dist_name)
+    if info.dependencies:
+        metadata.dependencies = list(info.dependencies)
+    if info.author_name:
+        metadata.author_name = info.author_name
+    if info.author_email:
+        metadata.author_email = info.author_email
+    if info.homepage_url:
+        metadata.homepage_url = info.homepage_url
+    if info.documentation_url:
+        metadata.documentation_url = info.documentation_url
+    if info.source_url:
+        metadata.source_url = info.source_url

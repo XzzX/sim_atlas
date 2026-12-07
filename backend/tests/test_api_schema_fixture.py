@@ -49,7 +49,11 @@ TIMESTAMP = "2026-01-01T00:00:00Z"
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient]:
     storage = FileSystemStorage(path=None)
-    monkeypatch.setattr("sim_atlas.main.get_storage_backend", lambda: storage)
+
+    def _create_storage(*_args: object) -> FileSystemStorage:
+        return storage
+
+    monkeypatch.setattr("sim_atlas.main.create_storage", _create_storage)
     app.dependency_overrides[get_current_user] = lambda: Creator(
         name="Fixture Creator", email="creator@example.com"
     )

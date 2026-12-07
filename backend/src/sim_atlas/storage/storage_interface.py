@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Collection
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 from sim_atlas.models import (
     ExecutionResultMetadata,
@@ -12,6 +14,9 @@ from sim_atlas.models import (
     ScoredSearchResponse,
     Suggestion,
 )
+
+if TYPE_CHECKING:
+    from sim_atlas.embedding import EmbeddingConfig
 
 logger = logging.getLogger(__name__)
 
@@ -240,39 +245,22 @@ class StorageInterface(ABC):
         pass
 
 
-def get_storage_backend() -> StorageInterface:
+def create_storage(
+    path: Path | None, embedding_config: EmbeddingConfig | None
+) -> StorageInterface:
+    """Build the storage backend, storing its files in *path*.
+
+    The embedding provider is loaded now, not on the first search: that request
+    would block the event loop, and a broken install should degrade to keyword
+    search instead of failing every search.
     """
-    Factory function to get the configured storage backend.
-
-    Returns:
-        An instance of the configured storage backend
-
-    Raises:
-        ValueError: If the configured backend is not supported
-    """
-
-    from sim_atlas.embedding import EmbeddingConfig, load_embedder  # noqa: PLC0415
-    from sim_atlas.settings import load_settings  # noqa: PLC0415
+    from sim_atlas.embedding import load_embedder  # noqa: PLC0415
     from sim_atlas.storage.file_system_storage import FileSystemStorage  # noqa: PLC0415
 
-    settings = load_settings()
-    embedding_config = None
-    if settings.embedding_provider is not None:
-        embedding_config = EmbeddingConfig(
-            provider=settings.embedding_provider,
-            model=settings.embedding_model,
-            api_key=settings.embedding_api_key,
-            base_url=settings.embedding_base_url,
-            batch_size=settings.embedding_batch_size,
-        )
-        # Load the provider now, not on the first search: that request would
-        # block the event loop, and a broken install should degrade to keyword
-        # search instead of failing every search.
+    if embedding_config is not None:
         try:
             load_embedder(embedding_config)
         except Exception as e:  # any failure (missing extra, broken install): no AI
             logger.warning("Semantic search disabled, using keyword search: %s", e)
             embedding_config = None
-    return FileSystemStorage(
-        path=settings.config_dir, embedding_config=embedding_config
-    )
+    return FileSystemStorage(path=path, embedding_config=embedding_config)

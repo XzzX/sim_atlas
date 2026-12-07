@@ -6,11 +6,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 echo "==> openapi.json (backend)"
-# The schema comes from the app in-process; no server runs. A placeholder secret
-# keeps settings loading from writing a config file into backend/ (the schema does
-# not depend on any setting). info.version is pinned so that a release, which only
-# bumps the version, does not make the snapshot stale.
-(cd backend && SIM_ATLAS_JWT_SECRET=gen-api-schema-placeholder uv run --locked python -c '
+# The schema comes from the app in-process; no server runs, so no settings are read.
+# info.version is pinned so that a release, which only bumps the version, does not
+# make the snapshot stale.
+(cd backend && uv run --locked python -c '
 import json, sys
 from sim_atlas.main import app
 schema = app.openapi()

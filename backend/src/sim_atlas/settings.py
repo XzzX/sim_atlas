@@ -13,6 +13,8 @@ from pydantic_settings import (
     TomlConfigSettingsSource,
 )
 
+from sim_atlas.embedding import EmbeddingConfig
+
 _CONFIG_FILES = [
     Path("/etc/sim_atlas_config.toml"),  # system (lowest priority)
     Path.home() / ".sim_atlas_config.toml",  # user
@@ -95,6 +97,18 @@ class Settings(BaseSettings):
                 return path.parent
         return Path(".")
 
+    def embedding_config(self) -> EmbeddingConfig | None:
+        """The embedding provider's config, or None for keyword-only search."""
+        if self.embedding_provider is None:
+            return None
+        return EmbeddingConfig(
+            provider=self.embedding_provider,
+            model=self.embedding_model,
+            api_key=self.embedding_api_key,
+            base_url=self.embedding_base_url,
+            batch_size=self.embedding_batch_size,
+        )
+
 
 @lru_cache(maxsize=1)
 def load_settings() -> Settings:
@@ -159,7 +173,3 @@ def load_settings() -> Settings:
 
         # If config exists or error is not about missing fields, re-raise
         raise
-
-
-# Load settings on import
-settings = load_settings()

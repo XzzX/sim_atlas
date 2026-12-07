@@ -29,7 +29,7 @@ from sim_atlas.embedding import (
 from sim_atlas.exceptions import AINotConfiguredError
 from sim_atlas.settings import Settings
 from sim_atlas.storage.file_system_storage import FileSystemStorage
-from sim_atlas.storage.storage_interface import get_storage_backend
+from sim_atlas.storage.storage_interface import create_storage
 
 from .test_storage_interface import make_node
 
@@ -72,6 +72,14 @@ def test_importing_the_app_loads_no_ai_package(tmp_path: Path) -> None:
         tmp_path,
         env,
     )
+
+
+def test_importing_the_app_writes_no_config_file(tmp_path: Path) -> None:
+    """Settings are read when the server starts, not when the app is imported."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("SIM_ATLAS_")}
+    env["HOME"] = str(tmp_path)
+    _run("import sim_atlas.main\n", tmp_path, env)
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_embedding_and_storage_work_without_settings(tmp_path: Path) -> None:
@@ -159,12 +167,11 @@ def test_create_embedding_returns_float32_array_in_batches(
 
 
 @pytest.fixture
-def fastembed_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Settings:
-    """The generated config: fastembed enabled, storage in a temp dir."""
-    settings = Settings(jwt_secret="x", embedding_provider="fastembed")
-    monkeypatch.setattr("sim_atlas.settings.load_settings", lambda: settings)
-    monkeypatch.setattr(Settings, "config_dir", property(lambda _self: tmp_path))
-    return settings
+def fastembed_config() -> EmbeddingConfig:
+    """The generated config's embedding: fastembed enabled."""
+    config = Settings(jwt_secret="x", embedding_provider="fastembed").embedding_config()
+    assert config is not None
+    return config
 
 
 def _broken_import(*_args: Any) -> embedding.Embedder:
@@ -183,7 +190,8 @@ def _broken_native_lib(*_args: Any) -> embedding.Embedder:
 def test_unusable_provider_falls_back_to_keyword_search(
     factory: Callable[..., embedding.Embedder],
     logged: str,
-    fastembed_settings: Settings,
+    fastembed_config: EmbeddingConfig,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -191,7 +199,7 @@ def test_unusable_provider_falls_back_to_keyword_search(
     monkeypatch.setattr(embedding, "_fastembed_embedder", factory)
 
     with caplog.at_level(logging.WARNING):
-        storage = get_storage_backend()
+        storage = create_storage(tmp_path, fastembed_config)
     try:
         assert logged in caplog.text
         assert not storage.embeddings_enabled
@@ -206,7 +214,9 @@ def test_unusable_provider_falls_back_to_keyword_search(
 
 
 def test_provider_is_loaded_at_startup_not_on_first_search(
-    fastembed_settings: Settings, monkeypatch: pytest.MonkeyPatch
+    fastembed_config: EmbeddingConfig,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     built: list[str] = []
 
@@ -220,7 +230,7 @@ def test_provider_is_loaded_at_startup_not_on_first_search(
 
     monkeypatch.setattr(embedding, "_fastembed_embedder", _fake_factory)
 
-    storage = get_storage_backend()
+    storage = create_storage(tmp_path, fastembed_config)
     try:
         assert built == ["nomic-ai/nomic-embed-text-v1.5"]
         assert storage.embeddings_enabled

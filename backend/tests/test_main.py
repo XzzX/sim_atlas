@@ -126,7 +126,10 @@ def storage() -> FileSystemStorage:
 def client(
     storage: FileSystemStorage, monkeypatch: pytest.MonkeyPatch
 ) -> Generator[ApiClient]:
-    monkeypatch.setattr("sim_atlas.main.get_storage_backend", lambda: storage)
+    def _create_storage(*_args: object) -> FileSystemStorage:
+        return storage
+
+    monkeypatch.setattr("sim_atlas.main.create_storage", _create_storage)
     app.dependency_overrides[get_current_user] = lambda: TEST_CREATOR
     with TestClient(app) as c:
         yield cast(ApiClient, c)
@@ -137,7 +140,10 @@ def client(
 def unauthed_client(
     storage: FileSystemStorage, monkeypatch: pytest.MonkeyPatch
 ) -> Generator[ApiClient]:
-    monkeypatch.setattr("sim_atlas.main.get_storage_backend", lambda: storage)
+    def _create_storage(*_args: object) -> FileSystemStorage:
+        return storage
+
+    monkeypatch.setattr("sim_atlas.main.create_storage", _create_storage)
     with TestClient(app) as c:
         yield cast(ApiClient, c)
     app.dependency_overrides.clear()

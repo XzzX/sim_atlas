@@ -5,7 +5,7 @@ from sim_atlas.storage.storage_interface import (
     NodeAlreadyExistsError,
     NodeDuplicateError,
     StorageInterface,
-    get_storage_backend,
+    create_storage,
 )
 
 __all__ = [
@@ -15,5 +15,5 @@ __all__ = [
     "NodeAlreadyExistsError",
     "NodeDuplicateError",
     "StorageInterface",
-    "get_storage_backend",
+    "create_storage",
 ]

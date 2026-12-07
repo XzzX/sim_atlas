@@ -10,7 +10,13 @@ requires-python = ">=3.12"
 dependencies = [
     "flowrep>=0.5.2",
     "packaging>=26.2",
+    "sim-atlas-toolkit",
 ]
+
+# An out-of-tree parser plugin (sim_atlas_toolkit's ADR-0026); select it with
+# `sim-atlas-upload --parser formula`.
+[project.entry-points."sim_atlas_toolkit.parsers"]
+formula = "dummy_module.plugin:FormulaParser"
 
 [build-system]
 requires = ["uv_build>=0.11.21,<0.12.0"]

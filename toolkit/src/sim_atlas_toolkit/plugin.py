@@ -1,10 +1,15 @@
-"""The two-phase parser contract (ADR-0025).
+"""The parser plugin API: the only toolkit module a parser imports.
 
 A parser turns one Python object into at most one node in two synchronous,
-pure steps: ``identify`` (cheap: which node would this object yield, and
-which objects does it reference) and ``describe`` (the full node request,
-given the already-resolved children). All I/O — existence checks, LLM enrichment,
-storing — lives in ``sim_atlas_toolkit.pipeline``.
+pure steps (ADR-0025): ``identify`` (cheap: which node would this object
+yield, and which objects does it reference) and ``describe`` (the full node
+request, given the already-resolved children). All I/O — existence checks,
+LLM enrichment, storing — lives in ``sim_atlas_toolkit.pipeline``. Parsers
+are registered as ``sim_atlas_toolkit.parsers`` entry points (ADR-0026).
+
+The wire models (``NodeRequest``, ``Annotation``, ...) come from
+``sim_atlas_models``. This API is provisional while the toolkit is 0.x:
+breaking changes are announced in the release notes.
 """
 
 from collections.abc import Mapping
@@ -14,12 +19,36 @@ from typing import Any, Protocol
 
 from sim_atlas_models import (
     Annotation,
-    AnnotationResponse,
     ArtifactType,
     ExecutionResultRequest,
     NodeRequest,
-    NodeResponse,
 )
+
+from sim_atlas_toolkit.parsers.metadata import (
+    content_hash,
+    parse_annotation,
+    parse_return_annotation,
+    parse_signature,
+    try_import,
+    type_to_str,
+)
+from sim_atlas_toolkit.provenance import apply_provenance
+
+__all__ = [
+    "Description",
+    "Enrichment",
+    "Identity",
+    "NodeDraft",
+    "Parser",
+    "ResolvedChild",
+    "apply_provenance",
+    "content_hash",
+    "parse_annotation",
+    "parse_return_annotation",
+    "parse_signature",
+    "try_import",
+    "type_to_str",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,27 +79,6 @@ class ResolvedChild:
     description: str | None
     inputs: list[Annotation]
     outputs: list[Annotation]
-
-    @classmethod
-    def from_response(cls, node: NodeResponse) -> "ResolvedChild":
-        """Build from a stored node, dropping the server-derived port fields."""
-
-        def ports(anns: list[AnnotationResponse]) -> list[Annotation]:
-            return [
-                Annotation.model_validate(a.model_dump(exclude={"connections"}))
-                for a in anns
-            ]
-
-        return cls(
-            id=node.id,
-            artifact_type=node.artifact_type,
-            name=node.name,
-            docstring=node.docstring,
-            brief_description=node.brief_description,
-            description=node.description,
-            inputs=ports(node.inputs),
-            outputs=ports(node.outputs),
-        )
 
 
 class Enrichment(StrEnum):

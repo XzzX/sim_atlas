@@ -16,7 +16,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
-from sim_atlas_models import NodeRequest, NodeResponse
+from sim_atlas_models import (
+    Annotation,
+    AnnotationResponse,
+    NodeRequest,
+    NodeResponse,
+)
 
 from sim_atlas_toolkit.context import ParseContext
 from sim_atlas_toolkit.node_store import NodeStatus, NodeStore, NodeStoreError
@@ -320,7 +325,29 @@ async def _resolve(child: _Entry, store: NodeStore) -> ResolvedChild | None:
     if node is None:
         logger.warning("Stored node %s vanished", node_id)
         return None
-    return ResolvedChild.from_response(node)
+    return _resolved_child(node)
+
+
+def _resolved_child(node: NodeResponse) -> ResolvedChild:
+    """What a parent may know about stored *node*, its ports converted to
+    the request-side model (dropping the server-derived ``connections``)."""
+
+    def ports(anns: list[AnnotationResponse]) -> list[Annotation]:
+        return [
+            Annotation.model_validate(a.model_dump(exclude={"connections"}))
+            for a in anns
+        ]
+
+    return ResolvedChild(
+        id=node.id,
+        artifact_type=node.artifact_type,
+        name=node.name,
+        docstring=node.docstring,
+        brief_description=node.brief_description,
+        description=node.description,
+        inputs=ports(node.inputs),
+        outputs=ports(node.outputs),
+    )
 
 
 async def _finish(

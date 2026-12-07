@@ -7,13 +7,13 @@ from sim_atlas_models import (
     NodeRequest,
 )
 
-from sim_atlas_toolkit.parsers.metadata import content_hash
 from sim_atlas_toolkit.plugin import (
     Description,
     Enrichment,
     Identity,
     NodeDraft,
     ResolvedChild,
+    content_hash,
 )
 
 

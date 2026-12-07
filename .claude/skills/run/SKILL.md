@@ -49,9 +49,10 @@ scripts/seed
 
 Does what CI's the `e2e` job in [`ci.yml`](../../../.github/workflows/ci.yml) does: mints a JWT and uploads
 [`e2e/dummy_module`](../../../e2e/dummy_module) through the real toolkit CLI (reinstalling the
-current toolkit source first). Produces 5 real nodes across two categories
-(`dummy_module>functions`, `dummy_module>flowrep`), including a workflow with 3 execution
-results. Extra args are passed to `sim-atlas-upload` (e.g. `--update-existing`);
+current toolkit source first). Produces 6 real nodes across three categories
+(`dummy_module>functions`, `dummy_module>flowrep`, `dummy_module>formulas`), including a
+workflow with 3 execution results and one node from `dummy_module`'s own parser plugin.
+Extra args are passed to `sim-atlas-upload` (e.g. `--update-existing`);
 `SIM_ATLAS_API_URL` overrides the default `http://127.0.0.1:8000/api/v1`.
 
 ## 4. Drive it

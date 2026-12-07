@@ -8,7 +8,6 @@ openai = pytest.importorskip("openai")
 from sim_atlas_models import (  # noqa: E402
     Annotation,
     ArtifactType,
-    NodeResponse,
     WfConstantNode,
     WfDefinition,
     WfEdge,
@@ -95,31 +94,16 @@ def test_single_quote_char_not_overstripped() -> None:
     assert clean_response('"') == '"'
 
 
-def _function_node(name: str, brief_description: str) -> NodeResponse:
-    return NodeResponse(
-        artifact_type=ArtifactType.FUNCTION,
+def test_render_wf_graph_describes_children() -> None:
+    child = ResolvedChild(
         id="atlas-1",
-        hash="hash-1",
-        name=name,
-        category="cat",
-        keywords=[],
-        author_name="a",
-        author_email="a@example.com",
-        creator_name="a",
-        creator_email="a@example.com",
-        creation_timestamp="2024-01-01T00:00:00Z",
-        python_import="pkg.mod.func",
-        source_code="def func(): ...",
+        artifact_type=ArtifactType.FUNCTION,
+        name="pkg.mod.relax",
         docstring="",
-        brief_description=brief_description,
+        brief_description="Relax a structure.",
+        description=None,
         inputs=[],
         outputs=[],
-    )
-
-
-def test_render_wf_graph_describes_children() -> None:
-    child = ResolvedChild.from_response(
-        _function_node("pkg.mod.relax", "Relax a structure.")
     )
 
     wf_definition = WfDefinition(

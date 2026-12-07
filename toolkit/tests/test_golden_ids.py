@@ -7,10 +7,7 @@ parsers produce the legacy ids. The ids hash the fixtures' source: editing a
 fixture below, or in a module it is imported from, changes them.
 """
 
-import importlib
-import sys
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -25,6 +22,7 @@ from sim_atlas_toolkit.pipeline import run_pipeline
 from sim_atlas_toolkit.plugin import Parser
 from sim_atlas_toolkit.settings import ToolkitSettings
 
+from . import e2e_fixture
 from .mock_api import MockNodeStore
 from .test_flowrep import (
     kinetic_energy,
@@ -87,16 +85,9 @@ def _pwd_workflow() -> Any:
     )
 
 
-DUMMY_MODULE_SRC = Path(__file__).parents[2] / "e2e" / "dummy_module" / "src"
-
-
-def _dummy_module_flowrep(name: str) -> Any:
-    """*name* from the e2e ``dummy_module.flowrep``, which ``scripts/seed``
-    uploads; it is not installed in the toolkit environment, so it is
-    imported from source."""
-    if str(DUMMY_MODULE_SRC) not in sys.path:
-        sys.path.insert(0, str(DUMMY_MODULE_SRC))
-    return getattr(importlib.import_module("dummy_module.flowrep"), name)
+def _formula_parser() -> Parser:
+    """``dummy_module``'s out-of-tree plugin (ADR-0026)."""
+    return e2e_fixture.load("plugin").FormulaParser()
 
 
 CASES: list[tuple[str, Callable[[], Parser], Callable[[], Any], dict[str, str]]] = [
@@ -207,7 +198,7 @@ CASES: list[tuple[str, Callable[[], Parser], Callable[[], Any], dict[str, str]]]
     (
         "dummy_module_atomic",
         FlowrepParser,
-        lambda: _dummy_module_flowrep("add"),
+        lambda: e2e_fixture.load("flowrep").add,
         {
             "dummy_module.flowrep.add": "be47e7b8cc94ae42c64ade731c6dd806be77a9a0f8033bd3d3be4231e8cab2ce",
         },
@@ -215,7 +206,7 @@ CASES: list[tuple[str, Callable[[], Parser], Callable[[], Any], dict[str, str]]]
     (
         "dummy_module_workflow",
         FlowrepParser,
-        lambda: _dummy_module_flowrep("linear"),
+        lambda: e2e_fixture.load("flowrep").linear,
         {
             "dummy_module.flowrep.mul": "71af747c1d3e76b20fec5f48e93282b8e987b92984b99ce4544ec9644e224b63",
             "dummy_module.flowrep.add": "be47e7b8cc94ae42c64ade731c6dd806be77a9a0f8033bd3d3be4231e8cab2ce",
@@ -235,11 +226,19 @@ CASES: list[tuple[str, Callable[[], Parser], Callable[[], Any], dict[str, str]]]
     (
         "dummy_module_run",
         FlowrepParser,
-        lambda: _dummy_module_flowrep("run_1"),
+        lambda: e2e_fixture.load("flowrep").run_1,
         {
             "dummy_module.flowrep.mul": "71af747c1d3e76b20fec5f48e93282b8e987b92984b99ce4544ec9644e224b63",
             "dummy_module.flowrep.add": "be47e7b8cc94ae42c64ade731c6dd806be77a9a0f8033bd3d3be4231e8cab2ce",
             "dummy_module.flowrep.linear": "889bfaeb33f6cc82c791ddc46d93c38b11aa7d51255be4f78f7352dafd59c7fc",
+        },
+    ),
+    (
+        "out_of_tree_plugin",
+        _formula_parser,
+        lambda: e2e_fixture.load("formulas").kinetic_energy,
+        {
+            "dummy_module.formulas.kinetic_energy": "d84a8a4570295288a21c536cf3f2e33ffe24a6429f616dc5336795b794ebc7eb",
         },
     ),
 ]
